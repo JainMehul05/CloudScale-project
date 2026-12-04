@@ -1,3 +1,4 @@
+import { observeRoute, operation } from "@/lib/telemetry";
 import { ActivityAction, createActivityLog } from "@/lib/activity";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
@@ -8,7 +9,7 @@ import { createQueuedProject } from "@/lib/create-queued-project";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function handleGET() {
   try {
     const session = await auth();
     if (!session?.user?.id) {
@@ -61,16 +62,16 @@ export async function GET() {
     });
 
     return NextResponse.json(formattedProjects);
-  } catch (error: unknown) {
-    console.error(error);
+  } catch {
+    console.error("Could not list projects.");
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Unknown error" },
+      { error: "Could not list projects." },
       { status: 500 }
     );
   }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const session = await auth();
     if (!session?.user?.id) {
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const project = await createQueuedProject({ name, githubRepo, branch: branch || "main", userId });
+    const project = await operation("database.project_create", () => createQueuedProject({ name, githubRepo, branch: branch || "main", userId }));
     const [deployment] = project.deployments;
 
     await enqueueDeployment({
@@ -121,10 +122,15 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (error: unknown) {
-    console.error(error);
+    const message = error instanceof Error ? error.message : "";
+    const available = ["No project ports are available.", "Deployment could not be submitted to the queue."];
+    console.error("Could not create project.");
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Unknown error" },
+      { error: available.includes(message) ? message : "Could not create project." },
       { status: 400 }
     );
   }
 }
+
+export const GET = observeRoute("/api/projects", "GET", handleGET);
+export const POST = observeRoute("/api/projects", "POST", handlePOST);

@@ -163,6 +163,80 @@ async function main() {
       await waitFor(() => evaluate('Boolean(' + button(label) + ')'), label + ' button');
       await evaluate(button(label) + '.click()');
     };
+    if (['Phase7', 'Phase7Browser'].includes(suite)) {
+      const evidence = process.env.CLOUDSCALE_PHASE7_EVIDENCE || 'D:/CloudScale-workspace/test-artifacts/phase7';
+      await fs.mkdir(evidence, { recursive: true });
+      await navigate('/dashboard/monitoring');
+      await waitFor(() => evaluate("location.pathname === '/dashboard/monitoring' && document.body.innerText.includes('Recent deployments')"), 'tenant monitoring overview');
+      assert.equal(await status('/api/monitoring?range=1h'), 200);
+      for (const width of [1440, 1280, 768, 390]) {
+        await command('Emulation.setDeviceMetricsOverride', { width, height: 920, deviceScaleFactor: 1, mobile: false });
+        await waitFor(() => evaluate(`innerWidth === ${width} && document.documentElement.scrollWidth <= innerWidth + 1`), `${width}px overview without overflow`);
+        await waitFor(() => evaluate(`(() => {
+          const title = document.querySelector('header h1');
+          const sidebar = document.querySelector('#dashboard-navigation');
+          return title?.textContent.trim() === 'Monitoring' && title.getBoundingClientRect().top < 40 &&
+            getComputedStyle(sidebar).visibility === ${JSON.stringify(width < 1024 ? 'hidden' : 'visible')};
+        })()`), `${width}px title position and collapsed mobile navigation`);
+        const shot = await command('Page.captureScreenshot', { format: 'png' });
+        await fs.writeFile(path.join(evidence, `monitoring-${width}.png`), Buffer.from(shot.data, 'base64'));
+      }
+      const togglePosition = await evaluate(`(() => {
+        const rect = document.querySelector('button[aria-label="Open dashboard navigation"]').getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      })()`);
+      await command('Input.dispatchMouseEvent', { type: 'mousePressed', ...togglePosition, button: 'left', clickCount: 1 });
+      await command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...togglePosition, button: 'left', clickCount: 1 });
+      const mobileNavState = () => evaluate(`(() => {
+        const toggle = document.querySelector('button[aria-label="Open dashboard navigation"]');
+        const close = document.querySelector('button[aria-label="Close dashboard navigation"]');
+        return { open: toggle.getAttribute('aria-expanded'), focus: document.activeElement?.getAttribute('aria-label'),
+          closeDisplay: getComputedStyle(close).display, closeVisibility: getComputedStyle(close).visibility,
+          hit: document.elementFromPoint(${togglePosition.x}, ${togglePosition.y})?.closest('button')?.getAttribute('aria-label') };
+      })()`);
+      try {
+        await waitFor(async () => {
+          const state = await mobileNavState();
+          return state.open === 'true' && state.closeDisplay !== 'none' && state.closeVisibility === 'visible';
+        }, 'mobile navigation opens');
+        await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+        await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+        await waitFor(() => evaluate(`document.querySelector('#dashboard-navigation').contains(document.activeElement)`), 'keyboard enters mobile navigation');
+      } catch (error) {
+        console.error('Mobile navigation state', await mobileNavState());
+        throw error;
+      }
+      await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await waitFor(() => evaluate(`document.activeElement?.getAttribute('aria-expanded') === 'false'`), 'keyboard closes mobile navigation and returns focus');
+      await command('Emulation.setDeviceMetricsOverride', { width: 1280, height: 920, deviceScaleFactor: 1, mobile: false });
+      await navigate('/dashboard/logs');
+      await waitFor(() => evaluate("location.pathname === '/dashboard/logs' && !!document.querySelector('details summary')"), 'deployment logs explorer');
+      await evaluate("document.querySelector('details summary').click()");
+      await waitFor(() => evaluate("Boolean(document.querySelector('details[open] pre'))"), 'expanded log');
+      await waitFor(() => evaluate("getComputedStyle(document.querySelector('main > div > div')).opacity === '1'"), 'logs entrance animation settled');
+      const shot = await command('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(evidence, 'logs-1280.png'), Buffer.from(shot.data, 'base64'));
+      await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 920, deviceScaleFactor: 1, mobile: false });
+      await waitFor(() => evaluate('innerWidth === 390 && document.documentElement.scrollWidth <= innerWidth + 1'), 'mobile logs without overflow');
+      const mobileLogShot = await command('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(evidence, 'logs-390.png'), Buffer.from(mobileLogShot.data, 'base64'));
+      await click('Live updates');
+      await click('Pause updates');
+      await command('Emulation.setDeviceMetricsOverride', { width: 1280, height: 920, deviceScaleFactor: 1, mobile: false });
+      await evaluate(`(() => {
+        const level = [...document.querySelectorAll("select")].find(select => [...select.options].some(option => option.value === "error"));
+        level.value = "error";
+        level.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+      await waitFor(() => evaluate("document.body.innerText.includes('No log entries match')"), 'error filter empty state');
+      await evaluate(`document.querySelector('button[aria-label="User menu"]').click()`);
+      await click('Sign out');
+      await waitFor(() => evaluate("location.pathname === '/'"), 'sign-out completion');
+      await denied('/dashboard/monitoring', '/api/monitoring');
+      console.log('PASS Phase 7 Chromium monitoring, filters, log detail, four responsive widths and logout');
+      return;
+    }
     if (suite === 'Phase5Browser') {
       const api = `${projectAPI}/${projectId}/github`;
       await navigate(`/dashboard/projects/${projectId}/settings`);

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import {
   Globe,
@@ -495,7 +496,7 @@ export default function DeploymentDetailPage() {
               className="relative"
             >
               <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden h-[500px]")}>
-                <div className="p-4 border-b border-white/10 flex items-center justify-between">
+                <div className="p-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500/20 to-violet-500/20 flex items-center justify-center border border-white/10">
                       <Terminal className="w-5 h-5 text-blue-400" />
@@ -505,6 +506,9 @@ export default function DeploymentDetailPage() {
                       <p className="text-xs text-zinc-500 font-mono">Streaming real-time deployment output</p>
                     </div>
                   </div>
+                  <Link href={`/dashboard/logs?deploymentId=${deployment.id}`} className="rounded-md border border-white/15 px-3 py-2 text-sm text-cyan-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-cyan-300">
+                    Explore deployment logs
+                  </Link>
                 </div>
                 <DeploymentLogViewer
                   deploymentId={deployment.id}

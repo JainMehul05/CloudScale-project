@@ -1,9 +1,10 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { hashVerificationToken } from "@/lib/email";
 import { AuditAction } from "@/lib/audit";
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const token = new URL(request.url).searchParams.get("token");
   if (!token || !/^[a-f0-9]{64}$/.test(token)) {
     return NextResponse.json({ error: "Invalid or expired verification token" }, { status: 400 });
@@ -31,3 +32,5 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Verification unavailable. Please retry." }, { status: 503 });
   }
 }
+
+export const GET = observeRoute("/api/auth/verify-email", "GET", handleGET);

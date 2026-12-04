@@ -1,0 +1,59 @@
+name: CloudScale application
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  application:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://fixture:fixture@localhost:5432/fixture
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm exec --workspace=web -- prisma generate
+      - run: npm exec --workspace=worker -- prisma validate
+      - run: npm exec --workspace=web -- tsc --noEmit
+      - run: npm run lint --workspace=web
+      - run: npm test
+      - run: npm audit --audit-level=high
+      - run: npm audit --omit=dev --audit-level=moderate
+
+  monitoring:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Compose profiles and monitoring configuration
+        shell: bash
+        run: |
+          export CLOUDSCALE_METRICS_SECRET_FILE="$RUNNER_TEMP/metrics.fixture"
+          export CLOUDSCALE_GRAFANA_SECRET_FILE="$RUNNER_TEMP/grafana.fixture"
+          openssl rand -hex 32 > "$CLOUDSCALE_METRICS_SECRET_FILE"
+          openssl rand -hex 32 > "$CLOUDSCALE_GRAFANA_SECRET_FILE"
+          docker compose -f docker-compose.yml -f infra/observability/compose.yml config --quiet
+          docker compose -f docker-compose.yml -f infra/observability/compose.yml -f infra/observability/compose.diagnostics.yml config --quiet
+          cfg="$PWD/infra/observability"
+          docker run --rm --network none --entrypoint /bin/promtool -v "$cfg:/checks:ro" -w /checks prom/prometheus:v3.9.1 test rules alerts.test.yml
+          docker run --rm --network none --entrypoint /bin/promtool -v "$cfg:/etc/prometheus:ro" -v "$CLOUDSCALE_METRICS_SECRET_FILE:/run/secrets/cloudscale_metrics:ro" prom/prometheus:v3.9.1 check config --syntax-only /etc/prometheus/prometheus.yml
+          docker run --rm --network none --entrypoint /bin/amtool -v "$cfg:/checks:ro" prom/alertmanager:v0.30.0 check-config /checks/alertmanager.yml
+          docker run --rm --network none -v "$cfg:/checks:ro" otel/opentelemetry-collector-contrib:0.144.0 validate --config=/checks/collector.yml
+          docker run --rm --network none -v "$cfg:/checks:ro" grafana/loki:3.6.7 -config.file=/checks/loki.yml -verify-config=true
+          docker run --rm --network none -v "$cfg:/checks:ro" grafana/tempo:2.9.0 -config.file=/checks/tempo.yml -config.verify=true
+          docker run --rm --network none -v "$cfg:/checks:ro" grafana/k6:1.6.0 inspect --execution-requirements /checks/benchmark.js
+      - name: Grafana dashboard JSON
+        run: |
+          jq -es 'length == 7 and all(.[]; (.uid | type == "string") and (.panels | length > 0)) and ((map(.uid) | unique | length) == length)' infra/observability/grafana/dashboards/*.json

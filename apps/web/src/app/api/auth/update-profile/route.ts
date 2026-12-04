@@ -1,8 +1,9 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
-export async function PATCH(request: Request) {
+async function handlePATCH(request: Request) {
   const session = await auth();
   const id = session?.user?.id;
   if (!id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -17,3 +18,5 @@ export async function PATCH(request: Request) {
   await prisma.user.update({ where: { id }, data: { name: body.name.trim() } });
   return NextResponse.json({ success: true });
 }
+
+export const PATCH = observeRoute("/api/auth/update-profile", "PATCH", handlePATCH);

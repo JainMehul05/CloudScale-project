@@ -1,5 +1,6 @@
 import { Queue } from "bullmq";
 import { prisma } from "@/lib/prisma";
+import { getTraceparent, operation } from "@/lib/telemetry";
 
 interface DeploymentJob {
   deploymentId: string;
@@ -8,6 +9,7 @@ interface DeploymentJob {
   repoUrl: string;
   branch: string;
   assignedPort: number;
+  traceparent?: string;
 }
 
 
@@ -25,7 +27,9 @@ export async function enqueueDeployment(job: DeploymentJob): Promise<void> {
   });
   try {
     await queue.waitUntilReady();
-    await queue.add("build-job", job, { jobId: job.deploymentId });
+    await operation("queue.enqueue", () => queue.add("build-job", { ...job, traceparent: getTraceparent() }, {
+      jobId: job.deploymentId,
+    }), { deploymentId: job.deploymentId, kind: "PRODUCER" });
   } catch {
     const existing = await queue.getJob(job.deploymentId).catch(() => undefined);
     if (existing) return;

@@ -1,7 +1,8 @@
+import { observeRoute } from "@/lib/telemetry";
 import { prisma } from "@/lib/prisma";
 import { readGitHubDelivery, WebhookError } from "@/lib/github-webhook";
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const secret = process.env.GITHUB_WEBHOOK_SECRET;
   if (!secret || secret.length < 32) return new Response(null, { status: 503 });
   try {
@@ -15,3 +16,5 @@ export async function POST(request: Request) {
     return new Response(null, { status: 503 });
   }
 }
+
+export const POST = observeRoute("/api/github/webhook", "POST", handlePOST);

@@ -1,0 +1,40 @@
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: worker outage and recovery
+    interval: 15s
+    input_series:
+      - series: 'up{job="cloudscale-worker",instance="worker:9464"}'
+        values: '1 0 0 0 0 0 1'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: CloudScaleWorkerDown
+        exp_alerts: []
+      - eval_time: 75s
+        alertname: CloudScaleWorkerDown
+        exp_alerts:
+          - exp_labels: {job: cloudscale-worker, instance: 'worker:9464', severity: critical}
+            exp_annotations:
+              summary: The deployment worker is unavailable
+              action: Check the worker and its Redis connection.
+      - eval_time: 90s
+        alertname: CloudScaleWorkerDown
+        exp_alerts: []
+  - name: dependencies are distinguished and recovery clears the alert
+    interval: 15s
+    input_series:
+      - series: 'cloudscale_dependency_up{service="web",dependency="redis"}'
+        values: '1 1 1 1 1 1 1'
+      - series: 'cloudscale_dependency_up{service="web",dependency="postgresql"}'
+        values: '1 0 0 0 0 0 1'
+    alert_rule_test:
+      - eval_time: 75s
+        alertname: CloudScaleDependencyDown
+        exp_alerts:
+          - exp_labels: {service: web, dependency: postgresql, severity: critical}
+            exp_annotations:
+              summary: A required dependency is unavailable
+              action: Check PostgreSQL or Redis before retrying operations.
+      - eval_time: 90s
+        alertname: CloudScaleDependencyDown
+        exp_alerts: []

@@ -4,7 +4,8 @@ import { ReactNode } from "react";
 import { DashboardSidebar } from "./DashboardSidebar";
 import { DashboardHeader } from "./DashboardHeader";
 import { CommandPalette } from "./CommandPalette";
-import { motion } from "framer-motion";
+import { motion, MotionConfig } from "framer-motion";
+import { cn } from "@/lib/design-system";
 
 export interface DashboardLayoutProps {
   children: ReactNode;
@@ -24,7 +25,7 @@ export function DashboardLayout({
   onMenuClick,
 }: DashboardLayoutProps) {
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <CommandPalette />
       <div className="min-h-screen bg-[#050505]">
         {/* Animated Grid Background */}
@@ -38,10 +39,10 @@ export function DashboardLayout({
           <DashboardHeader
             title={title}
             description={description}
-            className={headerClassName}
+            className={cn("pl-16 md:pl-16 lg:pl-8", headerClassName)}
             onMenuClick={onMenuClick}
           />
-          <main className="flex-1 pt-0 pb-6">
+          <main className="flex-1 pt-4 pb-6">
             <div className="max-w-[1400px] mx-auto w-full px-4 md:px-6 lg:px-8">
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
@@ -54,7 +55,7 @@ export function DashboardLayout({
           </main>
         </div>
       </div>
-    </>
+    </MotionConfig>
   );
 }
 

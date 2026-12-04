@@ -1,7 +1,8 @@
 param(
     [ValidatePattern('^https://github\.com/[\w.-]+/[\w.-]+/?$')][string]$Repository,
     [ValidatePattern('^[a-zA-Z0-9_./-]+$')][string]$Branch = 'main',
-    [ValidateSet('Full', 'Core', 'BrowserAuth', 'Browser', 'BrowserStartup', 'Phase5', 'Phase5Browser')][string]$Suite = 'Full'
+    [ValidateSet('Full', 'Core', 'BrowserAuth', 'Browser', 'BrowserStartup', 'Phase5', 'Phase5Browser', 'Phase7', 'Phase7Baseline', 'Phase7Minimal', 'Phase7Browser')][string]$Suite = 'Full',
+    [ValidateSet('smoke', 'baseline', 'moderate')][string]$BenchmarkProfile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,6 +15,12 @@ $network = "$run-workloads"
 $useBundledFixture = !$Repository
 $runCoreChecks = $Suite -in @('Core', 'Full')
 $runPhase5 = $Suite -in @('Phase5', 'Phase5Browser')
+$runPhase7 = $Suite -eq 'Phase7'
+$phase7Suites = @('Phase7', 'Phase7Baseline', 'Phase7Minimal')
+$runMonitoring = $runPhase7 -or $Suite -eq 'Phase7Minimal'
+$runBrowser = $Suite -notin @('Core', 'Phase5', 'Phase7Baseline', 'Phase7Minimal')
+if (($Suite -in $phase7Suites -or $Suite -eq 'Phase7Browser') -and !$useBundledFixture) { throw 'Phase 7 checks require the local Git fixture.' }
+if ($BenchmarkProfile -and $Suite -notin $phase7Suites) { throw 'Select a Phase 7 suite for benchmarks.' }
 if ($runPhase5 -and (!$useBundledFixture -or $Branch -ne 'main')) {
     throw 'The Phase5 suite uses its own bundled fixture on main.'
 }
@@ -32,7 +39,7 @@ function Bind-File($name, $target) {
 }
 
 $browserScript = Join-Path $PSScriptRoot 'phase4-browser.cjs'
-if ($Suite -notin @('Core', 'Phase5')) {
+if ($runBrowser) {
     $browserExe = $null
     $installRoots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) | Where-Object { $_ }
     $candidates = foreach ($browserPath in @('Google\Chrome\Application\chrome.exe', 'Microsoft\Edge\Application\msedge.exe')) {
@@ -109,6 +116,23 @@ $runFailed = $false
 
 try {
     Write-Host "Running isolated Compose project $run"
+    if ($runMonitoring) {
+        $metricsFile = Join-Path $temp 'metrics.secret'
+        $grafanaFile = Join-Path $temp 'grafana.secret'
+        [IO.File]::WriteAllText($metricsFile, [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N'))
+        [IO.File]::WriteAllText($grafanaFile, [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N'))
+        $env:CLOUDSCALE_METRICS_SECRET_FILE = $metricsFile
+        $env:CLOUDSCALE_GRAFANA_SECRET_FILE = $grafanaFile
+        $env:CLOUDSCALE_GRAFANA_PORT = '0'
+        $composeArgs += @('--project-directory', $root,
+            '-f', (Join-Path $root 'infra/observability/compose.yml'))
+        if ($runPhase7) {
+            $env:CLOUDSCALE_TRACE_SAMPLE = '1'
+            $composeArgs += @('-f', (Join-Path $root 'infra/observability/compose.diagnostics.yml'))
+            $settings.services.web.volumes += (Bind-File 'phase7-check.cjs' '/fixtures/phase7.cjs')
+            $settings.services.web.volumes += @{ type = 'bind'; source = $grafanaFile; target = '/run/secrets/cloudscale_grafana_admin'; read_only = $true }
+        }
+    }
     if ($useBundledFixture) {
         New-Item -ItemType Directory -Path $fixturePath | Out-Null
         foreach ($name in @('Dockerfile', 'server.cjs')) {
@@ -227,7 +251,18 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
         Write-Host "PASS $lineage transactional migration rollback, recovery and rerun"
     }
     $stage = 'web and worker startup'
+    $startup = [System.Diagnostics.Stopwatch]::StartNew()
     Invoke-CheckedDocker @composeArgs up -d --no-build web worker
+    if ($runMonitoring) {
+        $stage = 'isolated observability stack startup'
+        $monitoringServices = @('prometheus', 'alertmanager', 'grafana')
+        if ($runPhase7) { $monitoringServices += @('collector', 'loki', 'tempo') }
+        Invoke-CheckedDocker @composeArgs up -d --wait --wait-timeout 100 @monitoringServices
+        $grafanaPort = Invoke-CheckedDocker @composeArgs port grafana 3000
+        if ($grafanaPort -notmatch '^127\.0\.0\.1:\d+$') { throw "Unexpected Grafana host binding $grafanaPort" }
+        $grafanaHealth = Invoke-RestMethod -Uri "http://$grafanaPort/api/health" -TimeoutSec 5
+        if ($grafanaHealth.database -ne 'ok') { throw 'Grafana was unavailable from the loopback host binding' }
+    }
     $published = Invoke-CheckedDocker @composeArgs port web 3000
     $base = "http://$published"
     $ready = $false
@@ -239,6 +274,8 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
         Start-Sleep -Seconds 2
     }
     if (!$ready) { throw 'CloudScale web or PostgreSQL did not become ready' }
+    $startup.Stop()
+    if ($Suite -in $phase7Suites) { Write-Host "STARTUP_SECONDS=$($startup.Elapsed.TotalSeconds.ToString('F2', [Globalization.CultureInfo]::InvariantCulture))" }
     if ($runCoreChecks) {
         $stage = 'Redis outage and reconnection'
         # Wait for BullMQ to be listening before interrupting this run's Redis.
@@ -273,6 +310,7 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
         $fixtureArgs = @()
         if ($useBundledFixture) { $fixtureArgs += '--bundled-fixture' }
         if (!$runCoreChecks) { $fixtureArgs += '--seed-browser' }
+        if ($runPhase7) { $fixtureArgs += '--phase7' }
         $output = Invoke-CheckedDocker @composeArgs exec -T web node /fixtures/api.cjs $Repository $Branch $run @fixtureArgs |
             ForEach-Object { Write-Host $_; $_ }
     }
@@ -285,12 +323,72 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
         Write-Host 'PASS Docker-assigned host workload URL'
         Write-Host 'PASS deployment processing after isolated Redis restart'
     }
-    if ($Suite -notin @('Core', 'Phase5')) {
+    if ($BenchmarkProfile) {
+        $stage = 'bounded localhost k6 benchmark'
+        $benchmarkDir = 'D:/CloudScale-workspace/benchmarks'
+        New-Item -ItemType Directory -Force -Path $benchmarkDir | Out-Null
+        $targetContainer = (Invoke-CheckedDocker @composeArgs ps -q web).Trim()
+        if ($targetContainer -cnotmatch '^[a-f0-9]{12,64}$') { throw 'Unexpected benchmark target container ID' }
+        $targetLabels = Invoke-CheckedDocker @dockerArgs inspect --format '{{json .Config.Labels}}' $targetContainer | ConvertFrom-Json
+        if ($targetLabels.'com.docker.compose.project' -cne $run -or $targetLabels.'com.docker.compose.service' -cne 'web') {
+            throw 'Benchmark target was outside the disposable project'
+        }
+        $line = $output | Where-Object { $_ -match '^DEPLOYMENT_ID=[a-f0-9-]{36}$' } | Select-Object -Last 1
+        if (!$line) { throw 'Fixture deployment ID missing' }
+        $fixtureProject = $output | Where-Object { $_ -match '^PROJECT_ID=[a-f0-9-]{36}$' } | Select-Object -Last 1
+        if (!$fixtureProject) { throw 'Fixture project ID missing for the single benchmark deployment' }
+        $benchmarkScript = Join-Path $root 'infra/observability/benchmark.js'
+        $reportName = "${Suite}-${BenchmarkProfile}-$run.json"
+        $containerIds = @(Invoke-CheckedDocker @composeArgs ps -q)
+        $resourceFile = Join-Path $benchmarkDir ($reportName.Replace('.json', '-resources.ndjson'))
+        Invoke-CheckedDocker @dockerArgs stats --no-stream --format '{{json .}}' @containerIds | Set-Content -LiteralPath $resourceFile -Encoding utf8
+        Write-Host "RESOURCE_SAMPLE=$resourceFile"
+        $benchmarkCommit = (& git -C $root rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or $benchmarkCommit -cnotmatch '^[a-f0-9]{40,64}$') { throw 'Benchmark checkout identity was unavailable' }
+        # Use the tested localhost credential flow and keep its secure cookie out of Docker arguments and logs.
+        $benchmarkSession = Invoke-CheckedDocker @composeArgs exec -T web node /fixtures/api.cjs $Repository $Branch $run --benchmark-session
+        if ($benchmarkSession -cnotmatch '^[A-Za-z0-9._-]{80,2000}$') { throw 'Benchmark fixture login failed' }
+        $benchmarkSessionPath = Join-Path $temp 'benchmark-session.secret'
+        [IO.File]::WriteAllText($benchmarkSessionPath, $benchmarkSession)
+        $benchmarkArguments = @('run', '--rm', '--label', "cloudscale.testRun=$run", '--network', "container:$targetContainer",
+            '-v', "${benchmarkDir}:/results", '-v', "${benchmarkScript}:/fixture.js:ro",
+            '-v', "${benchmarkSessionPath}:/run/secrets/cloudscale_benchmark_session:ro",
+            '-e', "CLOUDSCALE_PROFILE=$BenchmarkProfile", '-e', "CLOUDSCALE_SUMMARY=/results/$reportName",
+            '-e', 'CLOUDSCALE_FIXTURE_AUTH=1', '-e', "CLOUDSCALE_DEPLOYMENT_ID=$($line.Substring(14))",
+            '-e', "CLOUDSCALE_PROJECT_ID=$($fixtureProject.Substring(11))",
+            '-e', "CLOUDSCALE_BENCHMARK_SUITE=$Suite", '-e', "CLOUDSCALE_BENCHMARK_BASE_COMMIT=$benchmarkCommit",
+            'grafana/k6:1.6.0', 'run', '/fixture.js')
+        Invoke-CheckedDocker @dockerArgs @benchmarkArguments
+        Write-Host "BENCHMARK=$benchmarkDir/$reportName"
+        if ($runMonitoring) {
+            $storageReport = Join-Path $benchmarkDir ($reportName.Replace('.json', '-monitoring-storage.txt'))
+            Invoke-CheckedDocker @dockerArgs system df -v | Where-Object { $_ -match "^${run}_phase7_" } |
+                Set-Content -LiteralPath $storageReport -Encoding utf8
+            Write-Host "MONITORING_STORAGE=$storageReport"
+        }
+    }
+    if ($runBrowser) {
         $stage = 'authenticated Chromium dashboard'
         $projectLine = $output | Where-Object { $_ -match '^PROJECT_ID=[a-f0-9-]{36}$' } | Select-Object -Last 1
         if (!$projectLine) { throw 'Fixture project ID missing' }
         & node $browserScript $browserExe $base $run $Repository $Branch $useBundledFixture $projectLine.Substring(11) $Suite
         if ($LASTEXITCODE -ne 0) { throw 'Authenticated browser verification failed' }
+    }
+    if ($runPhase7) {
+        $stage = 'Phase 7 PostgreSQL readiness and recovery'
+        Invoke-CheckedDocker @composeArgs stop postgres
+        Invoke-CheckedDocker @composeArgs exec -T web node /fixtures/phase7.cjs database-off
+        Invoke-CheckedDocker @composeArgs up -d --wait --wait-timeout 35 postgres
+        Invoke-CheckedDocker @composeArgs exec -T web node /fixtures/phase7.cjs database-restored
+        $stage = 'Phase 7 end-to-end telemetry and alert recovery'
+        Invoke-CheckedDocker @composeArgs exec -T web node /fixtures/phase7.cjs verify
+        Invoke-CheckedDocker @composeArgs stop worker
+        Invoke-CheckedDocker @composeArgs exec -T web node /fixtures/phase7.cjs alert-fire
+        Invoke-CheckedDocker @composeArgs start worker
+        Invoke-CheckedDocker @composeArgs exec -T web node /fixtures/phase7.cjs alert-clear
+        Invoke-CheckedDocker @composeArgs stop collector
+        Invoke-CheckedDocker @composeArgs exec -T web node /fixtures/phase7.cjs collector-off
+        Invoke-CheckedDocker @composeArgs exec -T web node /fixtures/api.cjs $Repository $Branch $run --collector-off
     }
 } catch {
     $runFailed = $true
@@ -356,6 +454,9 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
         }
     }
     $cleanupFailed = $cleanupFailed -or ($LASTEXITCODE -ne 0)
+    if ($benchmarkSessionPath -and (Test-Path -LiteralPath $benchmarkSessionPath -PathType Leaf)) {
+        Remove-Item -LiteralPath $benchmarkSessionPath
+    }
     if ($cleanupFailed) {
         $message = "Cleanup failed for $run. The run definition remains at $compose."
         if (!$runFailed) { throw $message }
@@ -374,6 +475,13 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
             foreach ($fixtureFile in @($gitConfig, $mockState, $mockStatus)) {
                 if ($fixtureFile -and (Test-Path -LiteralPath $fixtureFile -PathType Leaf)) {
                     Remove-Item -LiteralPath $fixtureFile
+                }
+            }
+        }
+        if ($runMonitoring) {
+            foreach ($secretFile in @($metricsFile, $grafanaFile)) {
+                if ($secretFile -and (Test-Path -LiteralPath $secretFile -PathType Leaf)) {
+                    Remove-Item -LiteralPath $secretFile
                 }
             }
         }

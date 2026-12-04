@@ -1,3 +1,4 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -13,7 +14,7 @@ async function checkProjectOwnership(projectId: string, userId: string) {
   return project?.userId === userId;
 }
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -62,7 +63,7 @@ export async function GET(
   }
 }
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -160,3 +161,6 @@ export async function POST(
     );
   }
 }
+
+export const GET = observeRoute("/api/projects/:id/env", "GET", handleGET);
+export const POST = observeRoute("/api/projects/:id/env", "POST", handlePOST);

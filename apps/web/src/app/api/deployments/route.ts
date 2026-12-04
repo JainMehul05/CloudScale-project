@@ -1,9 +1,10 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { workloadUrl } from "@/lib/workload-url";
 import { prisma } from "@/lib/prisma";
 
-export async function GET() {
+async function handleGET() {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const deployments = await prisma.deployment.findMany({
@@ -22,3 +23,5 @@ export async function GET() {
     liveUrl: workloadUrl(deployment), projectName: project.name,
   })));
 }
+
+export const GET = observeRoute("/api/deployments", "GET", handleGET);

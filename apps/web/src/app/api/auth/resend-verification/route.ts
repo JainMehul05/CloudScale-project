@@ -1,9 +1,10 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { generateVerificationToken, sendVerificationEmail } from "@/lib/email";
 import { checkRateLimit, getClientIp } from "@/lib/ratelimit";
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const ip = getClientIp(request);
   const limit = await checkRateLimit({ key: `verify:resend:${ip}`, limit: 5, windowMs: 3600000 });
   if (!limit.success) return NextResponse.json({ error: "Too many requests." }, { status: 429 });
@@ -21,3 +22,5 @@ export async function POST(request: Request) {
   }
   return NextResponse.json({ message: "If verification is pending, check your email for a link." });
 }
+
+export const POST = observeRoute("/api/auth/resend-verification", "POST", handlePOST);

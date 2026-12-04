@@ -1,3 +1,4 @@
+import { observeRoute } from "@/lib/telemetry";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { parseGitHubSettings } from "@/lib/github-settings";
@@ -25,7 +26,7 @@ function githubFailure(error: unknown) {
   return Response.json({ error: "GitHub connection is temporarily unavailable." }, { status: 503 });
 }
 
-export async function GET(request: Request, context: Context) {
+async function handleGET(request: Request, context: Context) {
   const result = await ownedProject(context);
   if (result.error) return result.error;
   const installations = grantedInstallations(result.project.userId);
@@ -49,7 +50,7 @@ export async function GET(request: Request, context: Context) {
   }
 }
 
-export async function PUT(request: Request, context: Context) {
+async function handlePUT(request: Request, context: Context) {
   const result = await ownedProject(context);
   if (result.error) return result.error;
   const project = result.project;
@@ -98,7 +99,7 @@ export async function PUT(request: Request, context: Context) {
   }
 }
 
-export async function DELETE(request: Request, context: Context) {
+async function handleDELETE(request: Request, context: Context) {
   const origin = request.headers.get("origin");
   if (origin && origin !== new URL(process.env.NEXTAUTH_URL || request.url).origin) {
     return Response.json({ error: "Invalid request origin" }, { status: 403 });
@@ -120,3 +121,7 @@ export async function DELETE(request: Request, context: Context) {
   });
   return new Response(null, { status: 204 });
 }
+
+export const GET = observeRoute("/api/projects/:id/github", "GET", handleGET);
+export const PUT = observeRoute("/api/projects/:id/github", "PUT", handlePUT);
+export const DELETE = observeRoute("/api/projects/:id/github", "DELETE", handleDELETE);

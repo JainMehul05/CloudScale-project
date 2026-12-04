@@ -1,0 +1,93 @@
+x-bounded: &bounded
+  restart: unless-stopped
+  networks: [observability]
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "2"
+
+services:
+  web:
+    environment:
+      CLOUDSCALE_OBSERVABILITY: "1"
+      CLOUDSCALE_METRICS_TOKEN_FILE: /run/secrets/cloudscale_metrics
+    networks: [observability]
+    secrets: [cloudscale_metrics]
+  worker:
+    environment:
+      CLOUDSCALE_OBSERVABILITY: "1"
+      CLOUDSCALE_METRICS_LISTEN: 0.0.0.0
+      CLOUDSCALE_METRICS_TOKEN_FILE: /run/secrets/cloudscale_metrics
+    networks: [observability]
+    secrets: [cloudscale_metrics]
+  prometheus:
+    <<: *bounded
+    image: prom/prometheus:v3.9.1
+    mem_limit: 256m
+    cpus: 0.50
+    command: ["--config.file=/etc/prometheus/cloudscale.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=2d", "--storage.tsdb.retention.size=256MB"]
+    volumes:
+      - ./infra/observability/prometheus.yml:/etc/prometheus/cloudscale.yml:ro
+      - ./infra/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - phase7_prometheus:/prometheus
+    secrets: [cloudscale_metrics]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  alertmanager:
+    <<: *bounded
+    image: prom/alertmanager:v0.30.0
+    mem_limit: 64m
+    cpus: 0.20
+    command: ["--config.file=/etc/alertmanager/cloudscale.yml", "--storage.path=/alertmanager", "--data.retention=24h", "--cluster.listen-address="]
+    volumes:
+      - ./infra/observability/alertmanager.yml:/etc/alertmanager/cloudscale.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  grafana:
+    <<: *bounded
+    image: grafana/grafana:12.4.2
+    mem_limit: 256m
+    cpus: 0.60
+    networks: [observability, grafana-access]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/cloudscale_grafana_admin
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    ports:
+      - "127.0.0.1:${CLOUDSCALE_GRAFANA_PORT:-3300}:3000"
+    volumes:
+      - ./infra/observability/grafana/prometheus.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./infra/observability/grafana/dashboard-provider.yml:/etc/grafana/provisioning/dashboards/cloudscale.yml:ro
+      - ./infra/observability/grafana/dashboards:/dashboards:ro
+      - phase7_grafana:/var/lib/grafana
+    secrets: [cloudscale_grafana_admin]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 8
+
+networks:
+  observability:
+    internal: true
+  grafana-access: {}
+
+secrets:
+  cloudscale_metrics:
+    file: "${CLOUDSCALE_METRICS_SECRET_FILE:?Select an existing file containing a strong scrape token}"
+  cloudscale_grafana_admin:
+    file: "${CLOUDSCALE_GRAFANA_SECRET_FILE:?Select a file containing a strong Grafana password}"
+
+volumes:
+  phase7_prometheus:
+  phase7_grafana:

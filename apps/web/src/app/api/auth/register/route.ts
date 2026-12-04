@@ -1,3 +1,4 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
@@ -9,7 +10,7 @@ import { generateVerificationToken, sendVerificationEmail } from "@/lib/email";
 
 const registrationMessage = "If further verification is required, check your email for a verification link.";
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const ip = getClientIp(request);
   const limit = await checkRateLimit({ key: `register:${ip}`, limit: 5, windowMs: 3600000 });
   const headers = createRateLimitHeaders(limit);
@@ -47,3 +48,5 @@ export async function POST(request: Request) {
   }
   return NextResponse.json({ message: registrationMessage }, { status: 200, headers });
 }
+
+export const POST = observeRoute("/api/auth/register", "POST", handlePOST);

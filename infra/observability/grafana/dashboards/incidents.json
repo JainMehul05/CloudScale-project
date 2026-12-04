@@ -1,0 +1,145 @@
+{
+  "uid": "cloudscale-incidents",
+  "title": "Incident Investigation",
+  "tags": [
+    "CloudScale",
+    "operations"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "timezone": "browser",
+  "editable": false,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Alert state history",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudscale-prom"
+      },
+      "type": "timeseries",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudscale-prom"
+          },
+          "expr": "ALERTS"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 2,
+      "title": "Operation errors",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudscale-prom"
+      },
+      "type": "timeseries",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudscale-prom"
+          },
+          "expr": "increase(cloudscale_operation_duration_seconds_count{result=\"error\"}[10m])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 3,
+      "title": "Platform log events",
+      "datasource": {
+        "type": "loki",
+        "uid": "cloudscale-loki"
+      },
+      "type": "logs",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "cloudscale-loki"
+          },
+          "expr": "{service_name=~\"cloudscale-web|cloudscale-worker\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 4,
+      "title": "Recent traces",
+      "datasource": {
+        "type": "tempo",
+        "uid": "cloudscale-tempo"
+      },
+      "type": "table",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "cloudscale-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{ resource.service.name =~ \"cloudscale-.*\" }",
+          "limit": 20
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      }
+    }
+  ]
+}

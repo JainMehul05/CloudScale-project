@@ -1,8 +1,9 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { getActivityLogs, ActivityAction } from "@/lib/activity";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   try {
     const session = await auth();
     if (!session?.user?.id) {
@@ -26,3 +27,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = observeRoute("/api/activity", "GET", handleGET);

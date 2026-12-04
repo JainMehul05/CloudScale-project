@@ -1,0 +1,112 @@
+{
+  "uid": "cloudscale-reliability",
+  "title": "Deployment Reliability",
+  "tags": [
+    "CloudScale",
+    "operations"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "timezone": "browser",
+  "editable": false,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Deployment status transition increases",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudscale-prom"
+      },
+      "type": "timeseries",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudscale-prom"
+          },
+          "expr": "increase(cloudscale_deployment_transitions_total[10m])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 2,
+      "title": "Operation outcomes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudscale-prom"
+      },
+      "type": "timeseries",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudscale-prom"
+          },
+          "expr": "sum by (operation, result) (increase(cloudscale_operation_duration_seconds_count[10m]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 3,
+      "title": "Operation latency p95",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudscale-prom"
+      },
+      "type": "timeseries",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudscale-prom"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, operation) (rate(cloudscale_operation_duration_seconds_bucket[5m])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      }
+    }
+  ]
+}

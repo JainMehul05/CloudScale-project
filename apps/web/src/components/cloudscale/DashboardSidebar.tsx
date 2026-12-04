@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
@@ -8,10 +8,11 @@ import {
   LayoutDashboard,
   FolderGit2,
   GitBranch,
+  Activity,
   Terminal,
   Settings,
-  ChevronLeft,
-  ChevronRight,
+  Menu,
+  X,
 } from "lucide-react";
 import { CloudScaleLogo } from "@/components/ui/CloudScaleLogo";
 import { cn } from "@/lib/design-system";
@@ -44,6 +45,12 @@ const NAV_ITEMS: NavItem[] = [
     color: "#00FF9C",
   },
   {
+    href: "/dashboard/monitoring",
+    label: "Monitoring",
+    icon: <Activity className="h-5 w-5" />,
+    color: "#67E8F9",
+  },
+  {
     href: "/dashboard/logs",
     label: "Logs",
     icon: <Terminal className="h-5 w-5" />,
@@ -63,55 +70,64 @@ export interface DashboardSidebarProps {
 
 export function DashboardSidebar({ className }: DashboardSidebarProps) {
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const frame = requestAnimationFrame(() => closeButton.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [mobileOpen]);
 
-  const handleItemClick = () => {
-    if (window.innerWidth < 1024) {
-      setCollapsed(true);
-    }
-  };
+  function closeMenu(restoreFocus = false) {
+    setMobileOpen(false);
+    if (restoreFocus) openButton.current?.focus();
+  }
 
   return (
     <>
-      <motion.button
-        onClick={() => setCollapsed(false)}
-        whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.95 }}
+      <button
+        type="button"
+        ref={openButton}
+        onClick={() => setMobileOpen(true)}
+        onKeyDown={(event) => { if (event.key === "Escape" && mobileOpen) closeMenu(true); }}
         className={cn(
-          "fixed top-4 left-4 z-50 lg:hidden p-2 rounded-xl",
+          "fixed top-3 left-4 z-40 lg:hidden p-2 rounded-xl focus-visible:outline-2 focus-visible:outline-cyan-300",
           "bg-[#0D0D12] border border-white/[0.08] text-zinc-400",
           "hover:bg-white/[0.05] hover:text-white transition-colors",
           "shadow-[0_12px_16px_-4px_rgba(0,0,0,0.5)]"
         )}
-        aria-label="Open sidebar"
-        aria-expanded={!collapsed}
+        aria-label="Open dashboard navigation"
+        aria-controls="dashboard-navigation"
+        aria-expanded={mobileOpen}
       >
-        <ChevronRight className="h-5 w-5" />
-      </motion.button>
+        <Menu className="h-5 w-5" />
+      </button>
 
       <AnimatePresence mode="wait">
-        {!collapsed && (
+        {mobileOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-40 lg:hidden bg-black/50 backdrop-blur-sm"
-            onClick={() => setCollapsed(true)}
+            onClick={() => closeMenu(true)}
             aria-hidden="true"
           />
         )}
       </AnimatePresence>
 
       <aside
+        id="dashboard-navigation"
         className={cn(
-          "fixed lg:static inset-y-0 left-0 z-40 flex flex-col",
+          "fixed inset-y-0 left-0 z-50 flex flex-col lg:visible lg:translate-x-0",
           "w-[240px] bg-[#080808] border-r border-white/[0.08]",
-          "transition-all duration-300 ease-in-out",
-          "lg:transition-none lg:w-[240px]",
-          collapsed && "lg:w-20",
+          "transition-transform duration-200 motion-reduce:transition-none",
+          mobileOpen ? "visible translate-x-0" : "invisible -translate-x-full",
           className
         )}
         aria-label="Main navigation"
+        onKeyDown={(event) => { if (event.key === "Escape" && mobileOpen) closeMenu(true); }}
       >
         <div className="flex flex-col h-full">
           <div className="flex items-center justify-between h-14 px-4 border-b border-white/[0.08]">
@@ -119,7 +135,7 @@ export function DashboardSidebar({ className }: DashboardSidebarProps) {
               href="/dashboard"
               className="flex items-center gap-3"
               aria-label="CloudScale Dashboard"
-              onClick={handleItemClick}
+              onClick={() => closeMenu()}
             >
               <CloudScaleLogo size="md" variant="default" />
               <motion.span
@@ -133,31 +149,27 @@ export function DashboardSidebar({ className }: DashboardSidebarProps) {
               </motion.span>
             </Link>
 
-            <motion.button
-              onClick={() => setCollapsed(!collapsed)}
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              className={cn(
-                "p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-colors",
-                "lg:hidden",
-                collapsed && "rotate-180"
-              )}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              aria-expanded={!collapsed}
+            <button
+              type="button"
+              ref={closeButton}
+              onClick={() => closeMenu(true)}
+              className="rounded-lg p-2 text-zinc-400 hover:bg-white/[0.05] hover:text-white focus-visible:outline-2 focus-visible:outline-cyan-300 lg:hidden"
+              aria-label="Close dashboard navigation"
             >
-              <ChevronLeft className="h-5 w-5" />
-            </motion.button>
+              <X className="h-5 w-5" />
+            </button>
           </div>
 
           <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Dashboard navigation">
             {NAV_ITEMS.map((item, index) => {
-              const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+              const isActive = pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(item.href + "/"));
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  onClick={handleItemClick}
-                  className="block"
+                  onClick={() => closeMenu()}
+                  className="block rounded-xl focus-visible:outline-2 focus-visible:outline-cyan-300"
+                  aria-current={isActive ? "page" : undefined}
                 >
                   <motion.div
                     initial={{ opacity: 0, x: -20 }}
@@ -171,11 +183,8 @@ export function DashboardSidebar({ className }: DashboardSidebarProps) {
                       isActive
                         ? "bg-gradient-to-r from-[#00E5FF]/10 to-[#8B5CF6]/10 text-white border border-white/[0.08]"
                         : "text-zinc-400 hover:text-white hover:bg-white/[0.03]",
-                      collapsed && "justify-center px-2"
                     )}
-                    aria-current={isActive ? "page" : undefined}
-                    title={collapsed ? item.label : undefined}
-                    whileHover={{ x: collapsed ? 0 : 4 }}
+                    whileHover={{ x: 4 }}
                     whileTap={{ scale: 0.98 }}
                   >
                     <motion.span
@@ -200,7 +209,7 @@ export function DashboardSidebar({ className }: DashboardSidebarProps) {
                     >
                       {item.label}
                     </motion.span>
-                    {item.badge && !collapsed && (
+                    {item.badge && (
                       <motion.span
                         initial={{ opacity: 0, scale: 0.5 }}
                         animate={{ opacity: 1, scale: 1 }}
@@ -209,7 +218,7 @@ export function DashboardSidebar({ className }: DashboardSidebarProps) {
                         {item.badge}
                       </motion.span>
                     )}
-                    {isActive && !collapsed && (
+                    {isActive && (
                       <motion.div
                         initial={{ width: 0 }}
                         animate={{ width: 3 }}
@@ -232,10 +241,8 @@ export function DashboardSidebar({ className }: DashboardSidebarProps) {
                 "flex items-center gap-3 px-3 py-2.5 rounded-xl",
                 "text-sm font-medium text-zinc-400 hover:text-white hover:bg-white/[0.03]",
                 "transition-all duration-200 group",
-                collapsed && "justify-center px-2"
               )}
-              onClick={handleItemClick}
-              title={collapsed ? "GitHub" : undefined}
+              onClick={() => closeMenu()}
             >
               <motion.svg
                 whileHover={{ rotate: 6, scale: 1.1 }}
@@ -262,8 +269,4 @@ export function DashboardSidebar({ className }: DashboardSidebarProps) {
       </aside>
     </>
   );
-}
-
-export interface DashboardSidebarProps {
-  className?: string;
 }

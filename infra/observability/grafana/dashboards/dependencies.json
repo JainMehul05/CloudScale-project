@@ -1,0 +1,112 @@
+{
+  "uid": "cloudscale-dependencies",
+  "title": "PostgreSQL and Redis",
+  "tags": [
+    "CloudScale",
+    "operations"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "timezone": "browser",
+  "editable": false,
+  "panels": [
+    {
+      "id": 1,
+      "title": "PostgreSQL readiness",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudscale-prom"
+      },
+      "type": "timeseries",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudscale-prom"
+          },
+          "expr": "cloudscale_dependency_up{dependency=\"postgresql\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bool_up_down"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 2,
+      "title": "Redis readiness",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudscale-prom"
+      },
+      "type": "timeseries",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudscale-prom"
+          },
+          "expr": "cloudscale_dependency_up{dependency=\"redis\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bool_up_down"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "id": 3,
+      "title": "Redis queue waiting",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cloudscale-prom"
+      },
+      "type": "timeseries",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cloudscale-prom"
+          },
+          "expr": "cloudscale_queue_jobs{state=\"waiting\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      }
+    }
+  ]
+}

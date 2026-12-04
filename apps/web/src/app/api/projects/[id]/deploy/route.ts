@@ -1,3 +1,4 @@
+import { observeRoute } from "@/lib/telemetry";
 import { ActivityAction, createActivityLog } from "@/lib/activity";
 import { Environment } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
@@ -15,7 +16,7 @@ async function checkProjectOwnership(projectId: string, userId: string) {
   return project?.userId === userId ? project : null;
 }
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -67,10 +68,13 @@ export async function POST(
       { status: 201 }
     );
   } catch (error: unknown) {
-    console.error("Error creating deployment:", error);
+    const queueError = "Deployment could not be submitted to the queue.";
+    console.error("Could not create deployment.");
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to create deployment" },
+      { error: error instanceof Error && error.message === queueError ? queueError : "Failed to create deployment" },
       { status: 500 }
     );
   }
 }
+
+export const POST = observeRoute("/api/projects/:id/deploy", "POST", handlePOST);

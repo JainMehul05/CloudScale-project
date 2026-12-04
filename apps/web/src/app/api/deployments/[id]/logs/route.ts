@@ -1,3 +1,4 @@
+import { observeRoute, redactText } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -5,7 +6,7 @@ import { createRedisSubscriber } from "@/lib/redis";
 
 export const runtime = "nodejs";
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -43,24 +44,30 @@ export async function GET(
         let ready = false;
         let closed = false;
         const emit = (value: string) => {
-          if (!closed) controller.enqueue(encoder.encode(value));
+          if (closed) return;
+          if ((controller.desiredSize ?? 0) < -32) return abort();
+          controller.enqueue(encoder.encode(value));
         };
         const send = (message: string) => {
-          let id: string | undefined;
+          let line: { id?: string; stage?: string; message?: unknown; timestamp?: string; traceId?: string; progress?: number };
           try {
-            ({ id } = JSON.parse(message) as { id?: string });
+            line = JSON.parse(message);
           } catch {
             return;
           }
+          if (!line || typeof line.message !== "string") return;
+          const { id } = line;
           if (id && seen.has(id)) return;
           if (id) seen.add(id);
-          emit(`data: ${message}\n\n`);
+          if (seen.size > 1024) seen.delete(seen.values().next().value!);
+          emit(`data: ${JSON.stringify({ ...line, message: redactText(line.message) })}\n\n`);
         };
         const heartbeat = setInterval(() => emit(": heartbeat\n\n"), 15000);
         dispose = () => {
           if (closed) return;
           closed = true;
           clearInterval(heartbeat);
+          clearTimeout(expiry);
           request.signal.removeEventListener("abort", abort);
           subscriber.disconnect();
         };
@@ -69,11 +76,13 @@ export async function GET(
           dispose();
           controller.close();
         };
+        const expiry = setTimeout(abort, 15 * 60_000);
         request.signal.addEventListener("abort", abort, { once: true });
         subscriber.on("close", abort);
         subscriber.on("message", (name, message) => {
           if (closed || name !== channel) return;
           if (ready) send(message);
+          else if (pending.length >= 250) abort();
           else pending.push(message);
         });
         try {
@@ -82,11 +91,14 @@ export async function GET(
           await subscriber.subscribe(channel);
           const history = await prisma.deploymentLog.findMany({
             where: { deploymentId },
-            orderBy: [{ timestamp: "asc" }, { id: "asc" }],
-            select: { id: true, stage: true, message: true, timestamp: true },
+            orderBy: [{ timestamp: "desc" }, { id: "desc" }],
+            take: 250,
+            select: { id: true, stage: true, message: true, timestamp: true, traceId: true },
           });
+          history.reverse();
           for (const line of history) seen.add(line.id);
-          const logs = history.length ? history : (deployment.logs ?? "").split(/\r?\n/).filter(Boolean).map((message) => ({ message }));
+          const logs = history.length ? history.map((line) => ({ ...line, message: redactText(line.message) }))
+            : (deployment.logs ?? "").slice(-65536).split(/\r?\n/).filter(Boolean).slice(-250).map((message) => ({ message: redactText(message) }));
           emit(`event: historical\ndata: ${JSON.stringify({ logs })}\n\n`);
           ready = true;
           for (const message of pending) send(message);
@@ -118,3 +130,5 @@ export async function GET(
     );
   }
 }
+
+export const GET = observeRoute("/api/deployments/:id/logs", "GET", handleGET);

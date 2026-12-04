@@ -1,3 +1,4 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -14,7 +15,7 @@ async function checkDeploymentOwnership(deploymentId: string, userId: string) {
   return deployment?.project.userId === userId ? deployment : null;
 }
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -88,3 +89,5 @@ export async function POST(
     );
   }
 }
+
+export const POST = observeRoute("/api/deployments/:id/start", "POST", handlePOST);

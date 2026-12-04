@@ -1,0 +1,58 @@
+groups:
+  - name: cloudscale
+    rules:
+      - alert: CloudScaleWebDown
+        expr: up{job="cloudscale-web"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "The web metrics target is unreachable", action: "Check web readiness and scrape credentials." }
+      - alert: CloudScaleWorkerDown
+        expr: (up{job="cloudscale-worker"} == 0) or (cloudscale_dependency_up{service="worker",dependency="worker"} == 0)
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "The deployment worker is unavailable", action: "Check the worker and its Redis connection." }
+      - alert: CloudScaleDependencyDown
+        expr: cloudscale_dependency_up{service="web",dependency=~"redis|postgresql"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "A required dependency is unavailable", action: "Check PostgreSQL or Redis before retrying operations." }
+      - alert: CloudScaleQueueBacklog
+        expr: sum(cloudscale_queue_jobs{state=~"waiting|delayed|prioritized"}) > 10
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Deployment queue backlog", action: "Check worker throughput and stalled events." }
+      - alert: CloudScaleJobFailures
+        expr: sum(increase(cloudscale_jobs_total{event="failed"}[10m])) >= 3
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "Deployment jobs repeatedly failed", action: "Compare worker operation failures and the deployment timeline." }
+      - alert: CloudScaleUnhealthyDeployments
+        expr: sum(increase(cloudscale_operation_duration_seconds_count{operation="workload.health",result="error"}[10m])) >= 3
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "Repeated workload health-check failures", action: "Check port mapping and workload readiness." }
+      - alert: CloudScaleDeploymentFailureRate
+        expr: (sum(increase(cloudscale_deployment_transitions_total{stage="FAILED"}[15m])) >= 3) and (sum(increase(cloudscale_deployment_transitions_total{stage="FAILED"}[15m])) / clamp_min(sum(increase(cloudscale_deployment_transitions_total{stage=~"FAILED|RUNNING"}[15m])), 1) > 0.20)
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Deployment failures exceed twenty percent", action: "Check failed deployment stages and correlate traces for recent deployments." }
+      - alert: CloudScaleApiErrors
+        expr: (sum(rate(cloudscale_http_requests_total{status_class="5xx"}[5m])) / clamp_min(sum(rate(cloudscale_http_requests_total[5m])), 0.001) > 0.05) and (sum(increase(cloudscale_http_requests_total[5m])) >= 20)
+        for: 3m
+        labels: { severity: critical }
+        annotations: { summary: "API error rate exceeds five percent", action: "Compare dependency health and request route metrics." }
+      - alert: CloudScaleSlowApi
+        expr: histogram_quantile(0.95, sum by (le) (rate(cloudscale_http_duration_seconds_bucket{route!="/api/ready"}[5m]))) > 0.75
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "API p95 exceeds 750 ms", action: "Inspect latency by route and database readiness." }
+      - alert: CloudScaleLowDisk
+        expr: cloudscale_filesystem_free_bytes < 2147483648
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Service filesystem is below 2 GiB free", action: "Review retention and current Docker disk capacity." }
+      - alert: CloudScaleHighMemory
+        expr: process_resident_memory_bytes{job=~"cloudscale-web|cloudscale-worker"} > 536870912
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "A CloudScale process has sustained high memory usage", action: "Inspect the resource dashboard, request mix and deployment activity." }

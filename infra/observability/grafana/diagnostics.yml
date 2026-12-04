@@ -1,0 +1,21 @@
+apiVersion: 1
+datasources:
+  - name: Loki
+    uid: cloudscale-loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      derivedFields:
+        - name: Trace
+          matcherType: label
+          matcherRegex: trace_id
+          datasourceUid: cloudscale-tempo
+          url: '$${__value.raw}'
+  - name: Tempo
+    uid: cloudscale-tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false

@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
+import { signOut } from "next-auth/react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Search,
@@ -24,6 +25,7 @@ export interface DashboardHeaderProps {
 }
 
 export function DashboardHeader({
+  title,
   description,
   className,
   onSearch,
@@ -68,7 +70,7 @@ export function DashboardHeader({
       )}
       onKeyDown={handleKeyDown}
     >
-      <div className="mx-auto max-w-full h-12 flex items-center justify-between gap-4">
+      <div className="mx-auto flex min-h-16 max-w-full items-center justify-between gap-2 sm:gap-4">
         <div className="flex items-center gap-3 min-w-0 flex-1 lg:max-w-[50%]">
           <div className="hidden sm:block w-px h-5 bg-white/[0.08]" />
           <div className="min-w-0">
@@ -76,35 +78,19 @@ export function DashboardHeader({
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-              className="text-lg font-bold tracking-tight text-white sm:text-xl bg-gradient-to-r from-white via-zinc-300 to-[#00E5FF] bg-clip-text text-transparent"
+              className="truncate text-lg font-bold tracking-tight text-white sm:text-xl"
             >
-              Cloud Control Center
+              {title}
             </motion.h1>
-            <motion.p
+            {description && <motion.p
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-0.5 text-xs text-zinc-500 truncate"
+              className="mt-0.5 truncate text-xs text-zinc-400"
             >
-              {description || "Monitor deployments, infrastructure and application health"}
-            </motion.p>
+              {description}
+            </motion.p>}
           </div>
-        </div>
-
-        {/* System Status */}
-        <div className="hidden lg:flex items-center gap-3 px-3 py-1.5 rounded-xl bg-white/[0.02] border border-white/10">
-          <motion.span
-            animate={{ opacity: [1, 0.5, 1] }}
-            transition={{ duration: 2, repeat: Infinity }}
-            className="flex items-center gap-1.5"
-          >
-            <motion.span
-              animate={{ scale: [1, 1.2, 1] }}
-              transition={{ duration: 1, repeat: Infinity }}
-              className="h-2 w-2 rounded-full bg-[#00FF9C]"
-            />
-            <span className="text-xs font-medium text-zinc-300">All systems operational</span>
-          </motion.span>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -132,7 +118,7 @@ export function DashboardHeader({
                   initial={{ opacity: 0, y: -8, scale: 0.95 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -8, scale: 0.95 }}
-                  className="absolute right-0 top-full mt-2 w-72"
+                  className="fixed inset-x-4 top-16 mt-2 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-72"
                 >
                   <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "p-2")}>
                     <form className="flex items-center gap-2">
@@ -170,7 +156,6 @@ export function DashboardHeader({
               aria-expanded={notificationsOpen}
             >
               <Bell className="h-5 w-5" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#FF3366] rounded-full" aria-hidden="true" />
             </button>
 
             <AnimatePresence>
@@ -179,12 +164,11 @@ export function DashboardHeader({
                   initial={{ opacity: 0, y: -8, scale: 0.95 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -8, scale: 0.95 }}
-                  className="absolute right-0 top-full mt-2 w-80"
+                  className="fixed inset-x-4 top-16 mt-2 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-80"
                 >
                   <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}>
                     <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
                       <h3 className="text-sm font-medium text-white">Notifications</h3>
-                      <button className="text-xs text-zinc-400 hover:text-white">Mark all read</button>
                     </div>
                     <div className="max-h-96 overflow-y-auto">
                       <div className="px-4 py-6 text-center text-zinc-500 text-sm">
@@ -216,7 +200,7 @@ export function DashboardHeader({
               <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#00E5FF] to-[#8B5CF6] flex items-center justify-center">
                 <User className="h-5 w-5 text-white" aria-hidden="true" />
               </div>
-              <span className="hidden md:block text-sm font-medium text-white">Developer</span>
+              <span className="hidden md:block text-sm font-medium text-white">Account</span>
               <ChevronDown className={cn("h-4 w-4 text-zinc-500 transition-transform", userMenuOpen && "rotate-180")} />
             </button>
 
@@ -229,10 +213,6 @@ export function DashboardHeader({
                   className="absolute right-0 top-full mt-2 w-56"
                 >
                   <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}>
-                    <div className="px-4 py-3 border-b border-white/[0.08]">
-                      <p className="text-sm font-medium text-white">Developer</p>
-                      <p className="text-xs text-zinc-500 truncate">developer@cloudscale.local</p>
-                    </div>
                     <nav className="py-1">
                       <Link
                         href="/dashboard/settings"
@@ -244,27 +224,27 @@ export function DashboardHeader({
                       </Link>
                     </nav>
                     <div className="border-t border-white/[0.08] p-1" />
-                    <Link
-                      href="/auth/signin"
-                      onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-3 px-4 py-2.5 text-sm text-[#FF3366] hover:text-[#FF6688] hover:bg-[#FF3366]/10 transition-colors rounded-none"
+                    <button
+                      type="button"
+                      onClick={() => { setUserMenuOpen(false); void signOut({ callbackUrl: "/" }); }}
+                      className="flex w-full items-center gap-3 rounded-none px-4 py-2.5 text-left text-sm text-[#FF3366] transition-colors hover:bg-[#FF3366]/10 hover:text-[#FF6688]"
                     >
                       <LogOut className="h-4 w-4" />
                       Sign out
-                    </Link>
+                    </button>
                   </div>
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
 
-          <button
+          {onMenuClick && <button
             onClick={onMenuClick}
             className="lg:hidden p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-colors"
             aria-label="Open menu"
           >
             <Menu className="h-5 w-5" />
-          </button>
+          </button>}
         </div>
       </div>
     </header>

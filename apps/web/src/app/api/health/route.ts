@@ -1,7 +1,8 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-export async function GET() {
+async function handleGET() {
   try {
     // Check database connectivity
     await prisma.$queryRaw`SELECT 1`;
@@ -29,3 +30,5 @@ export async function GET() {
     );
   }
 }
+
+export const GET = observeRoute("/api/health", "GET", handleGET);

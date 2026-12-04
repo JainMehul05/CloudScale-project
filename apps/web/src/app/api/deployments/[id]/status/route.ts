@@ -1,3 +1,4 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { workloadUrl } from "@/lib/workload-url";
@@ -11,7 +12,7 @@ async function checkDeploymentOwnership(deploymentId: string, userId: string) {
   return deployment?.project.userId === userId ? deployment : null;
 }
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -88,3 +89,5 @@ export async function GET(
     );
   }
 }
+
+export const GET = observeRoute("/api/deployments/:id/status", "GET", handleGET);

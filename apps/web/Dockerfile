@@ -30,6 +30,7 @@ RUN --mount=type=cache,target=/root/.cache/prisma,sharing=locked \
 # Copy source code
 COPY apps/web/src ./apps/web/src
 COPY packages/github.cjs packages/github.d.cts ./packages/
+COPY packages/observability.cjs packages/observability.d.cts ./packages/
 COPY apps/web/next.config.ts ./apps/web/
 COPY apps/web/tsconfig.json apps/web/postcss.config.mjs ./apps/web/
 

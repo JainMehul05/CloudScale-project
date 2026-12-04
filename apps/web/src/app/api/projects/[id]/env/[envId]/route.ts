@@ -1,3 +1,4 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -11,7 +12,7 @@ async function checkProjectOwnership(projectId: string, userId: string) {
   return project?.userId === userId;
 }
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string; envId: string }> }
 ) {
@@ -125,7 +126,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string; envId: string }> }
 ) {
@@ -173,3 +174,6 @@ export async function DELETE(
     );
   }
 }
+
+export const PATCH = observeRoute("/api/projects/:id/env/:envId", "PATCH", handlePATCH);
+export const DELETE = observeRoute("/api/projects/:id/env/:envId", "DELETE", handleDELETE);

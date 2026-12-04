@@ -57,7 +57,7 @@ async function verifyWorkerInterruption(owner, projectId) {
 
 function client() {
   const cookies = new Map();
-  return async (path, options = {}) => {
+  const request = async (path, options = {}) => {
     const headers = new Headers(options.headers);
     headers.set('cookie', [...cookies].map(([key, value]) => key + '=' + value).join('; '));
     const response = await fetch(origin + path, {
@@ -70,6 +70,8 @@ function client() {
     }
     return response;
   };
+  request.sessionToken = () => cookies.get('cloudscale.session-token');
+  return request;
 }
 
 async function expectStatus(response, status, label) {
@@ -184,12 +186,42 @@ async function verifyStream(request, id, marker) {
 
 (async () => {
   assert.equal(await redis.ping(), 'PONG');
+  if (process.argv.includes('--benchmark-session')) {
+    const owner = await signIn('owner@example.test', 'Phase4!Disposable123');
+    const token = owner.sessionToken();
+    assert.ok(token && /^[A-Za-z0-9._-]{80,2000}$/.test(token), 'fixture session token unavailable');
+    process.stdout.write(token);
+    return;
+  }
+  if (process.argv.includes('--collector-off')) {
+    const owner = await signIn('owner@example.test', 'Phase4!Disposable123');
+    const project = await (await expectStatus(await owner('/api/projects', json('POST', {
+      name: run + '-no-collector', githubRepo: repository, branch,
+    })), 201, 'project created with collector stopped')).json();
+    await verifyRunning(await poll(owner, project.lastDeploymentId, 'RUNNING'));
+    console.log('PASS real deployment completed with collector stopped');
+    return;
+  }
   const owner = await login('owner');
   const other = await login('other');
   const created = await expectStatus(await owner('/api/projects', json('POST', { name: run, githubRepo: repository, branch })), 201, 'project created');
   const project = await created.json();
   if (process.argv.includes('--seed-browser')) {
     await poll(owner, project.lastDeploymentId, 'RUNNING');
+    if (process.argv.includes('--phase7')) {
+      const id = project.lastDeploymentId;
+      await expectStatus(await fetch(origin + '/api/monitoring'), 401, 'guest monitoring access');
+      await expectStatus(await owner('/api/monitoring?range=90d'), 400, 'bounded time range');
+      await expectStatus(await other('/api/monitoring/logs?deploymentId=' + id), 404, 'cross-tenant logs');
+      const data = await (await expectStatus(await owner('/api/monitoring'), 200, 'owned monitoring')).json();
+      assert.equal(data.counts.RUNNING, 1);
+      const otherData = await (await expectStatus(await other('/api/monitoring'), 200, 'other owner monitoring')).json();
+      assert.equal(otherData.deployments.length, 0);
+      const history = await (await owner('/api/monitoring/logs?deploymentId=' + id)).json();
+      assert.ok(history.logs.some((row) => row.stage === 'RUNNING'));
+      console.log('PASS guest and cross-tenant denial, filter validation and owned deployment telemetry');
+    }
+    console.log('DEPLOYMENT_ID=' + project.lastDeploymentId);
     console.log('PROJECT_ID=' + project.id);
     return;
   }

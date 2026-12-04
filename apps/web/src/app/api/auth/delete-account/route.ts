@@ -1,3 +1,4 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
@@ -5,7 +6,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/ratelimit";
 
-export async function DELETE(request: Request) {
+async function handleDELETE(request: Request) {
   const session = await auth();
   const id = session?.user?.id;
   if (!id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -33,3 +34,5 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Account deletion is unavailable." }, { status: 503 });
   }
 }
+
+export const DELETE = observeRoute("/api/auth/delete-account", "DELETE", handleDELETE);

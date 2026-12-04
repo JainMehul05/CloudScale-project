@@ -72,6 +72,10 @@ npm exec --workspace=web -- tsc --noEmit
 
 See [integration test scopes](scripts/PHASE4.md) and [GitHub CI/CD verification](docs/github-cicd.md). Docker integration tests create and tear down their own networks, workloads, and databases.
 
+## Monitoring
+
+The tenant dashboard includes deployment activity, recent failures, and a searchable Logs Explorer. Operators can enable local Prometheus, Alertmanager, and Grafana, with an optional diagnostic overlay for Loki and Tempo. See the [observability runbook](docs/phase7-observability.md) for setup, access controls, and isolated verification commands.
+
 ## AWS Phase 6A
 
 The repository includes an offline-testable Terraform design for a trusted single-node EC2 deployment. The design includes encrypted storage, Session Manager access, controlled HTTPS ingress, and a release activation script. See [architecture and D: workspace guidance](docs/phase6a-aws.md), [Terraform validation](infra/terraform/README.md), and the [future AWS deployment runbook](docs/phase6b-aws-deployment.md).

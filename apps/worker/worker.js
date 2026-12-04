@@ -16,6 +16,9 @@ const { removeExpiredContainer } = require('./cleanup-container');
 const { followBuild } = require('./docker-build');
 const { processDeliveries, reportStatuses } = require('./github-deployments');
 const { grantedInstallations, installationToken, repositoryPath } = require('../../packages/github.cjs');
+const telemetry = require('../../packages/observability.cjs');
+const { startWorkerMetrics } = require('./worker-metrics');
+telemetry.setup('worker');
 
 const workloadNetwork = process.env.CLOUDSCALE_WORKLOAD_NETWORK;
 const dynamicPorts = Boolean(workloadNetwork) || process.env.CLOUDSCALE_DYNAMIC_PORTS === 'true';
@@ -35,6 +38,9 @@ const redisConnection = {
 };
 
 const redis = new Redis({ host: redisHost, port: redisPort, lazyConnect: true });
+redis.on('ready', () => telemetry.event('redis.ready'));
+redis.on('close', () => telemetry.event('redis.disconnected', 'warn'));
+redis.on('error', () => telemetry.event('redis.connection_error', 'warn'));
 redis.connect().catch(() => {});
 
 const deploymentsDir = path.join(__dirname, 'deployments');
@@ -57,15 +63,20 @@ const DEPLOYMENT_STAGES = {
 };
 
 function cleanLogs(logs) {
-  return String(logs).replace(/\0/g, "");
+  return telemetry.redactText(logs, [
+    process.env.DATABASE_URL, process.env.ENV_ENCRYPTION_KEY, process.env.GITHUB_APP_PRIVATE_KEY,
+    process.env.CLOUDSCALE_METRICS_TOKEN,
+  ]);
 }
 
 async function publishLog(deploymentId, stage, message, progress = null) {
+  message = cleanLogs(message);
   try {
     const logEntry = {
       stage,
       message,
       progress,
+      traceId: telemetry.getTraceparent()?.split('-')[1],
       timestamp: new Date().toISOString(),
     };
 
@@ -75,11 +86,12 @@ async function publishLog(deploymentId, stage, message, progress = null) {
         deploymentId,
         stage,
         message,
+        traceId: logEntry.traceId,
       },
     });
     await redis.publish(`logs:${deploymentId}`, JSON.stringify({ ...logEntry, id: record.id }));
   } catch (err) {
-    console.error(`[PublishLog] Failed for ${deploymentId}:`, err.message);
+    console.error(`[PublishLog] Failed for ${deploymentId}:`, cleanLogs(err.message));
   }
 }
 
@@ -99,10 +111,11 @@ async function updateDeploymentStatus(deploymentId, status, additionalData = {})
     updateData.failedAt = new Date();
   }
 
-  const result = await prisma.deployment.updateMany({
+  const result = await telemetry.operation('deployment.transition', () => prisma.deployment.updateMany({
     where: { id: deploymentId, retirementReason: null },
     data: updateData,
-  });
+  }), { deploymentId });
+  if (result.count) telemetry.transition(status, deploymentId);
   if (!result.count) throw new Error('Deployment was cancelled or superseded.');
 }
 
@@ -152,13 +165,13 @@ async function cleanupOldDeployments() {
 
         console.log(`[Cleanup] Cleaned up deployment: ${deployment.id}`);
       } catch (deploymentError) {
-        console.error(`[Cleanup] Failed to clean up deployment ${deployment.id}:`, deploymentError.message);
+        console.error(`[Cleanup] Failed to clean up deployment ${deployment.id}:`, cleanLogs(deploymentError.message));
       }
     }
 
     console.log('[Cleanup] Deployment cleanup completed');
   } catch (error) {
-    console.error('[Cleanup] Error during cleanup:', error.message);
+    console.error('[Cleanup] Error during cleanup:', cleanLogs(error.message));
   }
 }
 
@@ -231,12 +244,12 @@ function sanitizeEnvVars(envVars) {
     const isDangerous = dangerousKeys.some(dk => upperKey.includes(dk));
     
     if (isDangerous) {
-      console.warn(`[Security] Blocked potentially dangerous env var: ${key}`);
+        console.warn('[Security] Blocked a potentially dangerous environment variable.');
       continue;
     }
     
     if (key.length > 100 || value.length > 5000) {
-      console.warn(`[Security] Env var too long, skipping: ${key}`);
+      console.warn('[Security] Skipped an environment variable that exceeded the size limit.');
       continue;
     }
     
@@ -560,7 +573,7 @@ console.log('📡 Listening for deployment jobs on queue: "deployment-queue"...'
 
 const worker = new Worker(
   'deployment-queue',
-  async (job) => {
+  (job) => telemetry.operation('job.process', async () => {
     const {
       deploymentId,
       projectId,
@@ -570,13 +583,9 @@ const worker = new Worker(
       assignedPort,
     } = job.data;
 
-    console.log('==================================================');
-    console.log(`📦 [Job ID: ${job.id}] Received deployment job for: "${projectName}"`);
-    console.log(`   • Project ID: ${projectId}`);
-    console.log(`   • Repo: ${repoUrl}`);
-    console.log(`   • Branch: ${branch}`);
-    console.log(`   • Target Host Port: ${assignedPort}`);
-    console.log('==================================================');
+    telemetry.event('job.picked_up', 'info', { deploymentId });
+    if (job.timestamp) telemetry.metrics()?.wait.observe(Math.max(0, Date.now() - job.timestamp) / 1000);
+    if (job.stalledCounter > 0 || job.attemptsMade > 0) telemetry.metrics()?.jobs.inc({ event: 'retried' });
 
     const deploymentDir = path.join(deploymentsDir, deploymentId);
     let container;
@@ -588,7 +597,7 @@ const worker = new Worker(
     let source;
 
     try {
-      const claimed = await prisma.deployment.updateMany({
+      const claimed = await telemetry.operation('database.claim', () => prisma.deployment.updateMany({
         where: {
           id: deploymentId,
           projectId,
@@ -598,7 +607,7 @@ const worker = new Worker(
             : ['QUEUED'] },
         },
         data: { status: 'VALIDATING', startedAt: new Date() },
-      });
+      }), { deploymentId });
       if (!claimed.count) return;
       ownsJob = true;
       const deployment = await prisma.deployment.findUniqueOrThrow({
@@ -633,7 +642,9 @@ const worker = new Worker(
         const token = source
           ? await installationToken(source.installationId, source.repositoryId, { contents: 'read' })
           : undefined;
-        await cloneRepository({ url: sourceUrl, directory: deploymentDir, branch, commit: deployment.commitSha, token });
+        await telemetry.operation('git.checkout', () =>
+          cloneRepository({ url: sourceUrl, directory: deploymentDir, branch, commit: deployment.commitSha, token }),
+        { deploymentId });
         await publishLog(deploymentId, 'CLONING', 'Repository cloned successfully.', DEPLOYMENT_STAGES.CLONING.progress);
       } catch (err) {
         throw new Error(`CLONING failed: ${err.message}`);
@@ -686,24 +697,26 @@ const worker = new Worker(
       imageTag = `cloudscale/${projectId}:${deploymentId}`;
 
       try {
-        const tarStream = await createTarStream(buildContext);
+        await telemetry.operation('docker.build', async () => {
+          const tarStream = await createTarStream(buildContext);
 
-        const buildStream = await docker.buildImage(tarStream, {
-          t: imageTag,
-          dockerfile,
-          ...(testRun && { labels: JSON.stringify({
-            'cloudscale.testRun': testRun,
-            'cloudscale.deploymentId': deploymentId,
-            'cloudscale.projectId': projectId,
-          }) }),
-        });
+          const buildStream = await docker.buildImage(tarStream, {
+            t: imageTag,
+            dockerfile,
+            ...(testRun && { labels: JSON.stringify({
+              'cloudscale.testRun': testRun,
+              'cloudscale.deploymentId': deploymentId,
+              'cloudscale.projectId': projectId,
+            }) }),
+          });
 
-        await followBuild(docker.modem, buildStream, (event) => {
-          const message = event.stream?.trim() || event.status || event.error;
-          if (!message) return;
-          buildLogs = (buildLogs + message + '\n').slice(-100000);
-          publishLog(deploymentId, 'BUILDING', message, DEPLOYMENT_STAGES.BUILDING.progress);
-        });
+          await followBuild(docker.modem, buildStream, (event) => {
+            const message = event.stream?.trim() || event.status || event.error;
+            if (!message) return;
+            buildLogs = (buildLogs + cleanLogs(message) + '\n').slice(-100000);
+            void publishLog(deploymentId, 'BUILDING', message, DEPLOYMENT_STAGES.BUILDING.progress);
+          });
+        }, { deploymentId });
 
         await fs.remove(deploymentDir);
         await publishLog(deploymentId, 'BUILDING', 'Docker image built successfully.', DEPLOYMENT_STAGES.BUILDING.progress);
@@ -809,7 +822,7 @@ const worker = new Worker(
 
         await publishLog(deploymentId, 'STARTING', `Container created: ${containerName} (hardened, readonly rootfs)`, DEPLOYMENT_STAGES.STARTING.progress);
 
-        await container.start();
+        await telemetry.operation('docker.start', () => container.start(), { deploymentId });
         await publishLog(deploymentId, 'STARTING', 'Container started', DEPLOYMENT_STAGES.STARTING.progress);
 
         await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -831,7 +844,8 @@ const worker = new Worker(
       const publishedPort = Number((await container.inspect()).NetworkSettings.Ports[portKey]?.[0]?.HostPort);
       if (!publishedPort) throw new Error('Docker did not publish a workload port');
       try {
-        await performHealthCheck(container.id, publishedPort, frameworkInfo?.name, settings);
+        await telemetry.operation('workload.health', () =>
+          performHealthCheck(container.id, publishedPort, frameworkInfo?.name, settings), { deploymentId });
         await publishLog(deploymentId, 'HEALTH_CHECK', 'Health check passed!', DEPLOYMENT_STAGES.HEALTH_CHECK.progress);
       } catch (healthError) {
         throw new Error(`HEALTH_CHECK failed: ${healthError.message}`);
@@ -865,6 +879,7 @@ const worker = new Worker(
             data: { retirementReason: 'superseded', githubStatusAttempts: 0, githubStatusRetryAt: new Date() },
           });
         });
+        telemetry.transition('RUNNING', deploymentId);
       } else {
         await updateDeploymentStatus(deploymentId, 'RUNNING', metadata);
       }
@@ -885,32 +900,29 @@ const worker = new Worker(
       };
     } catch (error) {
       if (!ownsJob) throw error;
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      const errorStack = error instanceof Error ? error.stack : undefined;
+      const errorMessage = cleanLogs(error instanceof Error ? error.message : String(error));
       
       console.error('❌ Deployment failed:', {
         deploymentId,
         projectId,
-        projectName,
-        stage: 'unknown',
         error: errorMessage,
-        stack: errorStack,
       });
 
       await publishLog(deploymentId, 'FAILED', `Deployment failed: ${errorMessage}`, DEPLOYMENT_STAGES.FAILED.progress);
 
       let pendingCleanup = {};
       try {
-        await cleanupDeploymentResources({ id: deploymentId, projectId }, container, imageTag, deploymentDir);
+        await telemetry.operation('deployments.cleanup', () =>
+          cleanupDeploymentResources({ id: deploymentId, projectId }, container, imageTag, deploymentDir), { deploymentId });
       } catch (cleanupError) {
         pendingCleanup = { containerId: container?.id, imageName: imageTag };
         console.error('🗑️⚠️ Failed to cleanup deployment resources:', {
           deploymentId,
-          error: cleanupError.message,
+          error: cleanLogs(cleanupError.message),
         });
       }
 
-      await prisma.deployment.updateMany({
+      const persisted = await prisma.deployment.updateMany({
         where: { id: deploymentId, retirementReason: null },
         data: {
           status: 'FAILED', failedAt: new Date(), completedAt: new Date(), logs: cleanLogs(errorMessage),
@@ -918,10 +930,11 @@ const worker = new Worker(
           ...pendingCleanup,
         },
       });
+      if (persisted.count) telemetry.transition('FAILED', deploymentId);
 
       throw error;
     }
-  },
+  }, { deploymentId: job.data?.deploymentId, parent: job.data?.traceparent ?? null, kind: 'CONSUMER' }),
   {
     connection: redisConnection,
     maxStalledCount: 2,
@@ -942,9 +955,11 @@ const recoveryQueue = new Queue('deployment-queue', {
     connectTimeout: 3000,
     maxRetriesPerRequest: 1,
     enableOfflineQueue: false,
+    commandTimeout: 3000,
   },
 });
-recoveryQueue.on('error', error => console.error('Deployment recovery queue:', error.message));
+recoveryQueue.on('error', () => telemetry.event('queue.connection_error', 'warn'));
+const metricsServer = startWorkerMetrics(recoveryQueue, worker, redis);
 
 let stopping = false;
 let recoveryTimer;
@@ -955,6 +970,7 @@ async function recoverQueuedDeployments() {
   const deployments = await prisma.deployment.findMany({
     where: { status: 'QUEUED', retirementReason: null, createdAt: { lt: new Date(Date.now() - 15000) } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 100,
     include: { project: { select: { name: true, githubRepo: true, branch: true, port: true } } },
   });
   for (const deployment of deployments) {
@@ -1008,7 +1024,7 @@ function scheduleGitHubWork() {
   githubTimer = setTimeout(() => {
     githubTask = (async () => {
       await cleanRetiredDeployments();
-      await processDeliveries(prisma);
+      await telemetry.operation('github.reconcile', () => processDeliveries(prisma));
       await reportStatuses(prisma);
     })().catch(() => console.error('GitHub deployment reconciliation will retry.')).finally(scheduleGitHubWork);
   }, 3000);
@@ -1019,15 +1035,14 @@ function scheduleRecovery() {
   if (stopping) return;
   recoveryTimer = setTimeout(() => {
     recoveryTask = recoverQueuedDeployments()
-      .catch(error => console.error('Deployment queue recovery:', error.message))
+      .catch(error => console.error('Deployment queue recovery:', cleanLogs(error.message)))
       .finally(scheduleRecovery);
   }, 5000);
 }
 scheduleRecovery();
 
 worker.on('completed', (job, returnvalue) => {
-  console.log(`✅ [Job ID: ${job.id}] COMPLETED SUCCESSFULLY!`);
-  console.log('   Result:', returnvalue);
+  telemetry.metrics()?.jobs.inc({ event: 'completed' });
   
   if (returnvalue && job.data?.deploymentId) {
     publishLog(job.data.deploymentId, 'RUNNING', 'Job completed successfully', DEPLOYMENT_STAGES.RUNNING.progress);
@@ -1035,54 +1050,29 @@ worker.on('completed', (job, returnvalue) => {
 });
 
 worker.on('failed', (job, err) => {
-  const errorMessage = err instanceof Error ? err.message : String(err);
-  const errorStack = err instanceof Error ? err.stack : undefined;
-  
-  console.error(`❌ [Job ID: ${job?.id}] FAILED:`, {
-    jobId: job?.id,
-    deploymentId: job?.data?.deploymentId,
-    projectId: job?.data?.projectId,
-    projectName: job?.data?.projectName,
-    attempt: job?.attemptsMade,
-    maxAttempts: job?.opts?.attempts,
-    error: errorMessage,
-    stack: errorStack,
-  });
+  const errorMessage = cleanLogs(err instanceof Error ? err.message : String(err));
+  telemetry.metrics()?.jobs.inc({ event: 'failed' });
+  telemetry.event('job.failed', 'error', { deploymentId: job?.data?.deploymentId });
   
   if (job?.data?.deploymentId) {
     publishLog(job.data.deploymentId, 'FAILED', `Job failed: ${errorMessage}`, DEPLOYMENT_STAGES.FAILED.progress);
   }
 });
 
-worker.on('stalled', (jobId) => {
-  console.warn(`⚠️ [Job ID: ${jobId}] STALLED - will be retried`);
-  
-  // Try to get job details for better logging
-  const queue = new Queue('deployment-queue', { connection: redisConnection });
-  queue.getJob(jobId).then(job => {
-    if (job) {
-      console.warn(`⚠️ Stalled job details:`, {
-        jobId: job.id,
-        deploymentId: job.data?.deploymentId,
-        projectId: job.data?.projectId,
-        attemptsMade: job.attemptsMade,
-        maxAttempts: job.opts?.attempts,
-      });
-    }
-    return queue.close();
-  }).catch(() => {});
+worker.on('stalled', () => {
+  telemetry.metrics()?.jobs.inc({ event: 'stalled' });
+  telemetry.event('job.stalled', 'warn');
 });
 
-worker.on('error', (err) => {
-  console.error('❌ Worker error:', {
-    error: err instanceof Error ? err.message : String(err),
-    stack: err instanceof Error ? err.stack : undefined,
-  });
+worker.on('error', () => {
+  telemetry.metrics()?.jobs.inc({ event: 'worker_error' });
+  telemetry.event('worker.error', 'error');
 });
 
 const gracefulShutdown = async (signal) => {
   console.log(`\n🛑 Received ${signal}. Shutting down gracefully...`);
   stopping = true;
+  metricsServer?.close();
   clearTimeout(recoveryTimer);
   clearTimeout(githubTimer);
   await recoveryTask;
@@ -1091,6 +1081,8 @@ const gracefulShutdown = async (signal) => {
   await worker.close();
   await redis.quit();
   await prisma.$disconnect();
+  const telemetryState = telemetry.metrics();
+  await Promise.allSettled([telemetryState?.provider?.shutdown(), telemetryState?.logs?.shutdown()]);
   process.exit(0);
 };
 

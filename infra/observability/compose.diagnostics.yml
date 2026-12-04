@@ -1,0 +1,51 @@
+x-bounded: &bounded
+  restart: unless-stopped
+  networks: [observability]
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "2"
+
+services:
+  web:
+    environment:
+      CLOUDSCALE_OTLP_ENDPOINT: http://collector:4318
+      CLOUDSCALE_TRACE_SAMPLE: "${CLOUDSCALE_TRACE_SAMPLE:-0.1}"
+  worker:
+    environment:
+      CLOUDSCALE_OTLP_ENDPOINT: http://collector:4318
+      CLOUDSCALE_TRACE_SAMPLE: "${CLOUDSCALE_TRACE_SAMPLE:-0.1}"
+  grafana:
+    volumes:
+      - ./infra/observability/grafana/diagnostics.yml:/etc/grafana/provisioning/datasources/diagnostics.yml:ro
+  collector:
+    <<: *bounded
+    image: otel/opentelemetry-collector-contrib:0.144.0
+    mem_limit: 144m
+    cpus: 0.35
+    command: ["--config=/etc/otelcol/cloudscale.yml"]
+    volumes:
+      - ./infra/observability/collector.yml:/etc/otelcol/cloudscale.yml:ro
+  loki:
+    <<: *bounded
+    image: grafana/loki:3.6.7
+    mem_limit: 256m
+    cpus: 0.50
+    command: ["-config.file=/etc/loki/cloudscale.yml"]
+    volumes:
+      - ./infra/observability/loki.yml:/etc/loki/cloudscale.yml:ro
+      - phase7_loki:/loki
+  tempo:
+    <<: *bounded
+    image: grafana/tempo:2.9.0
+    mem_limit: 256m
+    cpus: 0.50
+    command: ["-config.file=/etc/tempo/cloudscale.yml"]
+    volumes:
+      - ./infra/observability/tempo.yml:/etc/tempo/cloudscale.yml:ro
+      - phase7_tempo:/var/tempo
+
+volumes:
+  phase7_loki:
+  phase7_tempo:

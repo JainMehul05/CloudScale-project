@@ -118,6 +118,7 @@ model DeploymentLog {
   deployment    Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
   stage         String
   message       String   @db.Text
+  traceId       String?
   timestamp     DateTime @default(now())
 
   @@index([deploymentId, timestamp])

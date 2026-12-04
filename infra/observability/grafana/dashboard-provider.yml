@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: CloudScale
+    folder: CloudScale Operations
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+    options:
+      path: /dashboards

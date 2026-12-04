@@ -7,6 +7,7 @@ export default auth((req) => {
   const isAuthApi = req.nextUrl.pathname.startsWith("/api/auth");
   const isAuthPage = req.nextUrl.pathname.startsWith("/auth/");
   const isPublicApi = req.nextUrl.pathname === "/api/health" ||
+    req.nextUrl.pathname === "/api/live" || req.nextUrl.pathname === "/api/ready" ||
     req.nextUrl.pathname === "/api/github/webhook";
 
   // Allow access to auth pages, auth API, and health endpoint without authentication

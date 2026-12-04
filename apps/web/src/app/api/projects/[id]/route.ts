@@ -1,3 +1,4 @@
+import { observeRoute } from "@/lib/telemetry";
 import { ActivityAction, createActivityLog } from "@/lib/activity";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
@@ -12,7 +13,7 @@ async function checkProjectOwnership(projectId: string, userId: string) {
   return project?.userId === userId ? project : null;
 }
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -98,7 +99,7 @@ export async function GET(
   }
 }
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -166,7 +167,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -206,3 +207,7 @@ export async function DELETE(
     );
   }
 }
+
+export const GET = observeRoute("/api/projects/:id", "GET", handleGET);
+export const PATCH = observeRoute("/api/projects/:id", "PATCH", handlePATCH);
+export const DELETE = observeRoute("/api/projects/:id", "DELETE", handleDELETE);

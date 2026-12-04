@@ -1,8 +1,9 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
-export async function GET() {
+async function handleGET() {
   try {
     const session = await auth();
     if (!session?.user?.id) {
@@ -47,3 +48,5 @@ export async function GET() {
     );
   }
 }
+
+export const GET = observeRoute("/api/projects/stats", "GET", handleGET);
