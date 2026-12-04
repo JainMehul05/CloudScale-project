@@ -3,12 +3,6 @@ import { promisify } from 'util';
 
 const scryptAsync = promisify(scrypt);
 
-const ENCRYPTION_KEY = process.env.ENV_ENCRYPTION_KEY;
-
-if (!ENCRYPTION_KEY) {
-  throw new Error('ENV_ENCRYPTION_KEY environment variable is required but not set');
-}
-
 const deriveKey = async (password: string): Promise<Buffer> => {
   const salt = Buffer.from('cloudscale-salt-v1', 'utf8');
   return (await scryptAsync(password, salt, 32)) as Buffer;
@@ -18,7 +12,9 @@ let cachedKey: Buffer | null = null;
 
 const getKey = async (): Promise<Buffer> => {
   if (!cachedKey) {
-    cachedKey = await deriveKey(ENCRYPTION_KEY);
+    const password = process.env.ENV_ENCRYPTION_KEY;
+    if (!password) throw new Error("ENV_ENCRYPTION_KEY is required");
+    cachedKey = await deriveKey(password);
   }
   return cachedKey;
 };

@@ -41,6 +41,12 @@ interface DeploymentDetail {
   containerPort: number | null;
   imageName: string | null;
   liveUrl: string | null;
+  trigger: "MANUAL" | "GITHUB_PUSH" | "GITHUB_PULL_REQUEST";
+  commitSha: string | null;
+  gitRef: string | null;
+  pullRequest: number | null;
+  retirementReason: string | null;
+  resourcesRemovedAt: string | null;
   project?: {
     name: string;
     githubRepo: string;
@@ -268,13 +274,14 @@ export default function DeploymentDetailPage() {
     };
   }, [fetchDeployment]);
 
-  const handleRestart = async () => {
+  const queueReplacement = async (action: "start" | "restart") => {
     try {
-      const res = await fetch(`/api/deployments/${deploymentId}/restart`, { method: "POST" });
-      if (!res.ok) throw new Error("Failed to restart");
-      fetchDeployment();
+      const res = await fetch(`/api/deployments/${deploymentId}/${action}`, { method: "POST" });
+      if (!res.ok) throw new Error("Deployment request failed");
+      const { newDeploymentId } = await res.json();
+      router.push(`/dashboard/deployments/${newDeploymentId}`);
     } catch {
-      alert("Failed to restart deployment");
+      alert(`Failed to ${action} deployment`);
     }
   };
 
@@ -302,7 +309,8 @@ export default function DeploymentDetailPage() {
 
   const handleOpenLive = () => {
     if (deployment?.liveUrl) {
-      window.open(deployment.liveUrl, "_blank");
+      const url = deployment.commitSha ? `/deployments/${deployment.id}` : deployment.liveUrl;
+      window.open(url, "_blank", "noopener,noreferrer");
     }
   };
 
@@ -339,8 +347,6 @@ export default function DeploymentDetailPage() {
   }
 
   const project = deployment.project;
-  const isActive = ["QUEUED", "VALIDATING", "CLONING", "DETECTING", "BUILDING", "STARTING", "HEALTH_CHECK"].includes(deployment.status);
-  const isTerminal = ["RUNNING", "FAILED", "STOPPED"].includes(deployment.status);
 
   return (
     <DashboardLayout
@@ -363,7 +369,14 @@ export default function DeploymentDetailPage() {
                   <span className="font-mono">#{deployment.id.slice(0, 12)}</span>
                 </div>
               </div>
-              {project && (
+              {deployment.commitSha ? (
+                <div className="flex flex-wrap gap-2 text-xs text-zinc-400">
+                  <span>{deployment.pullRequest ? `PR #${deployment.pullRequest} preview` : "GitHub push"}</span>
+                  <span className="font-mono">{deployment.gitRef}</span>
+                  <span className="font-mono" title={deployment.commitSha}>{deployment.commitSha.slice(0, 12)}</span>
+                  {deployment.retirementReason && <span>{deployment.retirementReason}</span>}
+                </div>
+              ) : project && (
                 <div className="hidden sm:flex items-center gap-3 text-sm text-zinc-500">
                   <span className="font-mono bg-white/[0.03] px-2 py-1 rounded border border-white/5">{project.githubRepo}</span>
                   <span className="px-2 py-1 rounded border border-white/5 bg-white/[0.03] font-mono text-xs">{project.branch}</span>
@@ -390,19 +403,22 @@ export default function DeploymentDetailPage() {
                     onClick={handleOpenLive}
                     icon={<ExternalLink className="w-4 h-4" />}
                   >
-                    Open Live
+                    {deployment.pullRequest ? "Open preview" : "Open Live"}
                   </ActionButton>
                 )}
-                {isTerminal && deployment.status === "RUNNING" && (
+                {deployment.status === "STOPPED" && !deployment.retirementReason && (
+                  <ActionButton onClick={() => queueReplacement("start")}>Start</ActionButton>
+                )}
+                {deployment.status === "RUNNING" && (
                   <ActionButton
                     variant="ghost"
-                    onClick={handleRestart}
+                    onClick={() => queueReplacement("restart")}
                     icon={<RotateCcw className="w-4 h-4" />}
                   >
                     Restart
                   </ActionButton>
                 )}
-                {isActive && (
+                {deployment.status === "RUNNING" && (
                   <ActionButton
                     variant="ghost"
                     onClick={handleStop}
@@ -427,7 +443,7 @@ export default function DeploymentDetailPage() {
               <div className="flex items-center gap-3">
                 <span className="text-zinc-500">Repository:</span>
                 <a
-                  href={`https://github.com/${project.githubRepo}`}
+                  href={`${project.githubRepo}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-mono text-white hover:text-cyan-400 transition-colors flex items-center gap-1"
@@ -552,9 +568,9 @@ export default function DeploymentDetailPage() {
                       {project && (
                         <DeploymentInfoCard
                           label="GitHub Repository"
-                          value={`https://github.com/${project.githubRepo}`}
+                          value={`${project.githubRepo}`}
                           icon={<GitBranch className="w-5 h-5 text-violet-400" />}
-                          href={`https://github.com/${project.githubRepo}`}
+                          href={`${project.githubRepo}`}
                         />
                       )}
                     </div>

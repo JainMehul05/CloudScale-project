@@ -2,6 +2,7 @@ node_modules
 .next
 .env
 .env.*
+**/cookies*.txt
 .git
 .gitignore
 *.log
@@ -13,6 +14,8 @@ deployments
 test_env.json
 test-app
 infra
+artifacts
+.github
 .dockerignore
 Dockerfile*
 .vscode

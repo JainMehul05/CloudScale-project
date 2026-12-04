@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export NEXTAUTH_URL=https://cloudscale.example.test
+export CLOUDSCALE_DOMAIN=cloudscale.example.test
+export CLOUDSCALE_OPERATOR_CIDRS=192.0.2.10/32
+export CLOUDSCALE_RELEASE_ID=policy-fixture
+# Deliberate fixture values, used only to render the configuration.
+export CLOUDSCALE_DB_PASSWORD=$(printf 'a%.0s' {1..64})
+export ENV_ENCRYPTION_KEY=$(printf 'b%.0s' {1..64})
+export NEXTAUTH_SECRET=$(printf 'c%.0s' {1..64})
+
+docker compose --env-file "${CLOUDSCALE_POLICY_ENV_FILE:-/dev/null}" -p cloudscale-policy --profile ops -f docker-compose.yml -f infra/compose/compose.aws.yml config --format json |
+  node -e '
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const { services, networks } = JSON.parse(fs.readFileSync(0, "utf8"));
+assert.deepEqual(Object.keys(services).filter(name => services[name].ports?.length), ["proxy"]);
+assert.deepEqual(services.proxy.ports.map(port => Number(port.target)).sort((a, b) => a - b), [80, 443]);
+assert.deepEqual(Object.keys(services.proxy.networks), ["ingress"]);
+for (const name of ["postgres", "redis", "web", "worker", "proxy"]) {
+  assert.equal(services[name].restart, "unless-stopped");
+}
+for (const name of ["postgres", "redis"]) {
+  assert.deepEqual(Object.keys(services[name].networks), ["cloudscale-network"]);
+  assert.ok(services[name].volumes.length);
+}
+assert.ok("ingress" in services.web.networks);
+assert.ok(!("ingress" in services.worker.networks));
+assert.ok(!services.proxy.volumes.some(volume => volume.source === "/var/run/docker.sock"));
+for (const name of ["web", "worker"]) {
+  assert.equal(services[name].environment.CLOUDSCALE_WORKLOAD_NETWORK, "cloudscale-policy-workloads");
+  assert.ok(!services[name].environment.DATABASE_URL.includes("cloudscale123"));
+}
+assert.equal(networks.workloads.name, "cloudscale-policy-workloads");
+assert.equal(services.web.image, "cloudscale-policy-web:policy-fixture");
+assert.equal(services.worker.image, "cloudscale-policy-worker:policy-fixture");
+assert.equal(services.migrate.image, services.worker.image);
+console.log("PASS cloud Compose ingress, network, storage and runtime-secret policies");
+'

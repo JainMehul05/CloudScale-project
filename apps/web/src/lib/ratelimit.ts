@@ -1,34 +1,8 @@
+import { isIP } from "node:net";
+import { randomUUID } from "node:crypto";
 import { Redis } from "ioredis";
 
-/**
- * Redis-backed sliding window rate limiter using sorted sets.
- *
- * WHY REDIS SORTED SETS:
- * - Atomic operations via pipeline/MULTI for race-condition-free counting
- * - Native TTL via EXPIRE for automatic cleanup (no background job needed)
- * - Score-based windowing (timestamp as score) enables precise sliding window
- * - ZRANGEBYSCORE efficiently removes expired entries
- * - O(log N) insertion/removal, O(log N + M) range queries
- * - Single Redis key per rate limit bucket (memory efficient)
- *
- * RATE LIMITS CONFIGURED:
- * - Register: 5 requests/hour per IP (strict - prevents account enumeration)
- * - Login (IP): 10 requests/15min per IP (allows legitimate retries)
- * - Login (Email): 5 requests/15min per email (prevents credential stuffing)
- *
- * FAIL-OPEN BEHAVIOR:
- * - If Redis is unavailable, requests are ALLOWED (fail-open)
- * - Reason: Security should not cause denial-of-service
- * - Rate limiting is a protection layer, not a correctness requirement
- * - Logs error for observability but doesn't block legitimate traffic
- *
- * FUTURE IMPROVEMENTS:
- * - Distributed rate limiting with Redis Cluster (current: single instance)
- * - Token bucket algorithm for smoother burst handling
- * - Per-user limits after authentication (complement IP/email limits)
- * - Dynamic limits based on reputation/risk scoring
- * - Webhook/alerting on sustained limit violations
- */
+// A Redis script admits each request atomically within its sliding window.
 
 const redis = new Redis({
   host: process.env.REDIS_HOST || "localhost",
@@ -61,64 +35,50 @@ export async function checkRateLimit(config: RateLimitConfig): Promise<RateLimit
   await ensureConnected();
 
   const now = Date.now();
-  const windowStart = now - config.windowMs;
   const key = `ratelimit:${config.key}`;
 
   try {
-    // Remove expired entries
-    await redis.zremrangebyscore(key, 0, windowStart);
-    
-    // Get current count
-    const currentCount = await redis.zcard(key);
-    
-    const remaining = Math.max(0, config.limit - currentCount - 1);
-    const success = currentCount < config.limit;
-
-    if (!success) {
-      // @ts-expect-error - ioredis types issue with zrange arguments
-      const oldest = await redis.zrange(key, 0, 0);
-      const oldestTimestamp = oldest[0]?.split("-")[0];
-      const resetMs = oldestTimestamp ? parseInt(oldestTimestamp, 10) + config.windowMs - now : config.windowMs;
-      return {
-        success: false,
-        limit: config.limit,
-        remaining: 0,
-        resetMs: Math.max(0, resetMs),
-        retryAfterMs: Math.max(0, resetMs),
-      };
-    }
-
-    // Add current request
-    await redis.zadd(key, String(now), `${now}-${Math.random()}`);
-    await redis.expire(key, Math.ceil(config.windowMs / 1000) + 1);
-
+    const [count, oldest, admitted] = await redis.eval(
+      `
+      local now = tonumber(ARGV[1])
+      local window = tonumber(ARGV[2])
+      redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+      local count = redis.call('ZCARD', KEYS[1])
+      local admitted = 0
+      if count < tonumber(ARGV[3]) then
+        redis.call('ZADD', KEYS[1], now, ARGV[4])
+        redis.call('PEXPIRE', KEYS[1], window)
+        count = count + 1
+        admitted = 1
+      end
+      local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+      return {count, tonumber(oldest[2]) or now, admitted}
+      `,
+      1, key, now, config.windowMs, config.limit, randomUUID(),
+    ) as [number, number, number];
+    const resetMs = Math.max(0, oldest + config.windowMs - now);
     return {
-      success: true,
+      success: admitted === 1,
       limit: config.limit,
-      remaining,
-      resetMs: config.windowMs,
+      remaining: Math.max(0, config.limit - count),
+      resetMs,
+      ...(!admitted && { retryAfterMs: resetMs }),
     };
   } catch (error) {
-    console.error("[RateLimit] Redis error, allowing request:", error);
+    console.error("[RateLimit] Redis error, rejecting request:", error);
     return {
-      success: true,
+      success: false,
       limit: config.limit,
-      remaining: config.limit,
+      remaining: 0,
       resetMs: config.windowMs,
     };
   }
 }
 
 export function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    return forwarded.split(",")[0].trim();
-  }
-  const realIp = request.headers.get("x-real-ip");
-  if (realIp) {
-    return realIp;
-  }
-  return "unknown";
+  const trustedHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+  const ip = trustedHeader ? request.headers.get(trustedHeader)?.trim() : undefined;
+  return ip && isIP(ip) ? ip : "unknown";
 }
 
 export function createRateLimitHeaders(result: RateLimitResult): Record<string, string> {

@@ -65,6 +65,7 @@ interface DeploymentData {
 interface StatsData {
   totalProjects: number;
   activeProjects: number;
+  runningDeployments: number;
   totalDeployments: number;
   successfulDeployments: number;
   failedDeployments: number;
@@ -236,7 +237,7 @@ export default function DashboardPage() {
 
     try {
       if (mountedRef.current) setIsDeploymentsLoading(true);
-      const res = await fetch("/api/projects", { cache: "no-store" });
+      const res = await fetch("/api/deployments", { cache: "no-store" });
       if (!res.ok) {
         if (res.status === 401) {
           if (mountedRef.current) router.push("/auth/signin?callbackUrl=/dashboard");
@@ -244,32 +245,7 @@ export default function DashboardPage() {
         }
         throw new Error("Failed to fetch deployments");
       }
-      const projectsData = await res.json();
-
-      const allDeployments: DeploymentData[] = [];
-      for (const project of projectsData) {
-        if (project.latestDeployment) {
-          allDeployments.push({
-            id: project.latestDeployment.id,
-            projectId: project.id,
-            projectName: project.name,
-            status: project.latestDeployment.status,
-            createdAt: project.latestDeployment.createdAt,
-            startedAt: null,
-            completedAt: null,
-            failedAt: null,
-            liveUrl: project.latestDeployment.liveUrl,
-            deploymentUrl: project.latestDeployment.deploymentUrl,
-            containerId: null,
-            containerName: null,
-            containerPort: project.port,
-            imageName: null,
-            logs: null,
-          });
-        }
-      }
-
-      allDeployments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const allDeployments: DeploymentData[] = await res.json();
       if (mountedRef.current) {
         setRecentDeployments(allDeployments.slice(0, 5));
       }
@@ -388,15 +364,15 @@ export default function DashboardPage() {
   };
 
   const totalProjects = stats?.totalProjects ?? projects.length;
-  const runningDeployments = stats?.activeProjects ?? recentDeployments.filter(d => d.status === "RUNNING").length;
+  const runningDeployments = stats?.runningDeployments ?? recentDeployments.filter(d => d.status === "RUNNING").length;
   const failedDeployments = stats?.failedDeployments ?? recentDeployments.filter(d => d.status === "FAILED").length;
   const totalDeployments = stats?.totalDeployments ?? recentDeployments.length;
   const successRate = stats?.successRate ?? 0;
 
   const statCards = [
-    createStatData("Projects", totalProjects, { variant: "projects", trend: totalProjects > 0 ? "up" : "neutral", change: 12, changePeriod: "this month" }),
-    createStatData("Deployments", totalDeployments, { variant: "deployments", change: 8, changePeriod: "this week" }),
-    createStatData("Running", runningDeployments, { variant: "running", trend: runningDeployments > 0 ? "up" : "neutral", change: 3, changePeriod: "today" }),
+    createStatData("Projects", totalProjects, { variant: "projects", trend: totalProjects > 0 ? "up" : "neutral" }),
+    createStatData("Deployments", totalDeployments, { variant: "deployments" }),
+    createStatData("Running", runningDeployments, { variant: "running", trend: runningDeployments > 0 ? "up" : "neutral" }),
     createStatData("Failed", failedDeployments, { variant: "failed", change: -2, changePeriod: "this week" }),
   ];
 

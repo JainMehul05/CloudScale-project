@@ -1,17 +1,8 @@
 # Build stage
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
-# Build args for environment variables needed at build time
-ARG ENV_ENCRYPTION_KEY
-ARG NEXTAUTH_SECRET
-ARG NEXTAUTH_URL
-ARG NEXT_PUBLIC_DEV_MODE
-ENV ENV_ENCRYPTION_KEY=${ENV_ENCRYPTION_KEY}
-ENV NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
-ENV NEXTAUTH_URL=${NEXTAUTH_URL}
-ENV NEXT_PUBLIC_DEV_MODE=${NEXT_PUBLIC_DEV_MODE}
 
 # Copy package files from root and workspace
 COPY package.json package-lock.json ./
@@ -19,43 +10,52 @@ COPY apps/web/package.json ./apps/web/
 
 # Install web dependencies only (skip worker)
 RUN --mount=type=cache,target=/root/.npm \
-    npm install --workspace=web --include-workspace-root --prefer-offline --no-audit --no-fund
+    --mount=type=cache,target=/root/.cache/prisma,sharing=locked \
+    PRISMA_SKIP_POSTINSTALL_GENERATE=1 npm ci --workspace=web --include-workspace-root --include=optional --prefer-offline --no-audit --no-fund \
+      --fetch-retries=2 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --fetch-timeout=60000
+RUN node -e 'for (const name of ["@next/swc-linux-" + process.arch + "-musl", "lightningcss", "@tailwindcss/oxide", "sharp"]) { require(name); console.log("Loaded " + name); }'
 
 # Copy Prisma schema for web
 COPY apps/web/prisma ./apps/web/prisma
 
 # Generate Prisma Client for web
-RUN npx prisma generate --schema=apps/web/prisma/schema.prisma
+RUN --mount=type=cache,target=/root/.cache/prisma,sharing=locked \
+    for attempt in 1 2 3; do \
+      if timeout 120s node node_modules/prisma/build/index.js generate --schema=apps/web/prisma/schema.prisma; then exit 0; fi; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      echo "Prisma generation failed on attempt $attempt; retrying"; \
+      sleep "$((attempt * 5))"; \
+    done
 
 # Copy source code
 COPY apps/web/src ./apps/web/src
+COPY packages/github.cjs packages/github.d.cts ./packages/
 COPY apps/web/next.config.ts ./apps/web/
-COPY apps/web/tsconfig.json ./apps/web/
+COPY apps/web/tsconfig.json apps/web/postcss.config.mjs ./apps/web/
 
 # Build web app
 WORKDIR /app/apps/web
-ENV TURBOPACK=0
-RUN npm run build
+RUN --network=none npm run build
 
 # Production stage
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 
 WORKDIR /app
 
-ENV NODE_ENV=development
+ENV NODE_ENV=production
 
-# Build args for runtime
-ARG ENV_ENCRYPTION_KEY
-ARG NEXTAUTH_SECRET
-ARG NEXTAUTH_URL
-ENV ENV_ENCRYPTION_KEY=${ENV_ENCRYPTION_KEY}
-ENV NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
-ENV NEXTAUTH_URL=${NEXTAUTH_URL}
 
 # Copy standalone output
 COPY --from=builder /app/apps/web/.next/standalone/apps/web/ ./apps/web/
 # Use builder's full node_modules instead of standalone (which doesn't trace dockerode deps properly)
 COPY --from=builder /app/node_modules ./node_modules
+RUN set -e; \
+    set -- /app/node_modules/.prisma/client/libquery_engine-linux-musl*.so.node; \
+    test "$#" -eq 1; test -s "$1"; \
+    node -e 'require(process.argv[1])' "$1"
+
+COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
+COPY apps/web/public ./apps/web/public
 
 WORKDIR /app/apps/web
 

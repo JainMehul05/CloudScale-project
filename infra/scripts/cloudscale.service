@@ -1,0 +1,17 @@
+[Unit]
+Description=CloudScale platform
+After=docker.service cloudscale-docker-firewall.service network-online.target
+Requires=docker.service cloudscale-docker-firewall.service
+Wants=network-online.target
+ConditionPathExists=/opt/cloudscale/current
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/cloudscale/current/infra/scripts/release-cloudscale.sh start
+ExecStop=/opt/cloudscale/current/infra/scripts/release-cloudscale.sh stop
+TimeoutStartSec=300
+TimeoutStopSec=240
+
+[Install]
+WantedBy=multi-user.target

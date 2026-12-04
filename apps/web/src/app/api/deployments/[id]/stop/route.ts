@@ -32,31 +32,67 @@ export async function POST(
       return NextResponse.json({ error: "Deployment not found or access denied" }, { status: 404 });
     }
 
-    if (deployment.status !== "RUNNING" || !deployment.containerId) {
+    const success = () => NextResponse.json({ success: true, message: "Deployment stopped successfully" });
+    if (deployment.status === "STOPPED") return success();
+    if (deployment.retirementReason) {
+      return NextResponse.json({ error: "Deployment cleanup is already scheduled." }, { status: 409 });
+    }
+    if (deployment.status !== "RUNNING") {
       return NextResponse.json(
         { error: "Deployment is not running or has no container" },
         { status: 400 }
       );
     }
 
-    try {
+    if (deployment.containerId) try {
       const container = docker.getContainer(deployment.containerId);
-      await container.stop({ t: 10 });
-      await container.remove({ force: true });
+      const inspected = await container.inspect();
+      if (inspected.Config.Labels?.["cloudscale.deploymentId"] !== deploymentId ||
+          inspected.Config.Labels?.["cloudscale.projectId"] !== deployment.projectId) {
+        return NextResponse.json({ error: "Container ownership could not be verified." }, { status: 409 });
+      }
+      if (inspected.State.Running) {
+        try {
+          await container.stop({ t: 10 });
+        } catch (error) {
+          // Another stop can finish between inspection and the Docker request.
+          if (!(error && typeof error === "object" && "statusCode" in error && error.statusCode === 304)) throw error;
+        }
+      }
+      try {
+        await container.remove({ force: true });
+      } catch (error) {
+        if (!(error && typeof error === "object" && "statusCode" in error && error.statusCode === 409)) throw error;
+        // A concurrent request may already be removing this exact container.
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline) {
+          await container.inspect(); // A 404 is handled by the outer catch.
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        throw error;
+      }
     } catch (dockerError) {
-      console.error("Docker stop error:", dockerError);
+      if (!(dockerError && typeof dockerError === "object" && "statusCode" in dockerError && dockerError.statusCode === 404)) {
+        throw dockerError;
+      }
     }
 
-    await prisma.deployment.update({
-      where: { id: deploymentId },
+    const result = await prisma.deployment.updateMany({
+      where: { id: deploymentId, status: "RUNNING", containerId: deployment.containerId, retirementReason: null },
       data: { 
         status: "STOPPED",
         containerId: null,
         containerName: null,
+        containerPort: null,
+        liveUrl: null,
+        deploymentUrl: null,
       },
     });
 
-    return NextResponse.json({ success: true, message: "Deployment stopped successfully" });
+    if (result.count || (await checkDeploymentOwnership(deploymentId, session.user.id))?.status === "STOPPED") {
+      return success();
+    }
+    return NextResponse.json({ error: "Deployment changed while stopping." }, { status: 409 });
   } catch (error: unknown) {
     console.error("Error stopping deployment:", error);
     return NextResponse.json(

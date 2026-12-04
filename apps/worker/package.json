@@ -8,7 +8,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@monaco-editor/react": "^4.7.0",
     "@prisma/client": "^6.19.3",
     "axios": "^1.7.7",
     "bullmq": "^6.0.9",
@@ -17,14 +16,12 @@
     "fs-extra": "^11.4.0",
     "groq-sdk": "^1.5.0",
     "ioredis": "^6.0.0",
-    "monaco-editor": "^0.55.1",
-    "node-cron": "^3.0.3",
-    "simple-git": "^3.36.0",
+    "node-cron": "^4.6.0",
     "tar-stream": "^3.2.0"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "5.1.2",
     "prisma": "^6.19.3",
-    "vitest": "^2.1.0",
-    "@vitest/coverage-v8": "^2.1.0"
+    "vitest": "5.1.2"
   }
 }

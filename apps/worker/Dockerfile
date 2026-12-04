@@ -1,5 +1,5 @@
 # Build stage
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
@@ -9,21 +9,31 @@ COPY apps/worker/package.json ./apps/worker/
 
 # Install worker dependencies only
 RUN --mount=type=cache,target=/root/.npm \
-    npm install --workspace=worker --include-workspace-root --prefer-offline --no-audit --no-fund
+    --mount=type=cache,target=/root/.cache/prisma,sharing=locked \
+    PRISMA_SKIP_POSTINSTALL_GENERATE=1 npm ci --workspace=worker --include-workspace-root --prefer-offline --no-audit --no-fund \
+      --fetch-retries=2 --fetch-retry-mintimeout=2000 --fetch-retry-maxtimeout=10000 --fetch-timeout=60000
 
 # Copy Prisma schema
 COPY apps/worker/prisma ./apps/worker/prisma
 
 # Generate Prisma Client
-RUN npx prisma generate --schema=apps/worker/prisma/schema.prisma
+RUN --mount=type=cache,target=/root/.cache/prisma,sharing=locked \
+    for attempt in 1 2 3; do \
+      if timeout 120s node node_modules/prisma/build/index.js generate --schema=apps/worker/prisma/schema.prisma; then exit 0; fi; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      echo "Prisma generation failed on attempt $attempt; retrying"; \
+      sleep "$((attempt * 5))"; \
+    done
 
 # Copy worker source files
-COPY apps/worker/worker.js ./apps/worker/
+COPY apps/worker/worker.js apps/worker/cleanup-container.js apps/worker/docker-build.js apps/worker/git-repository.js ./apps/worker/
 COPY apps/worker/test-producer.js ./apps/worker/
 COPY apps/worker/test-docker.js ./apps/worker/
+COPY apps/worker/github-deployments.js ./apps/worker/
+COPY packages/github.cjs ./packages/
 
 # Production stage
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 
 WORKDIR /app
 
@@ -34,7 +44,15 @@ RUN apk add --no-cache git
 
 # Copy built dependencies and source
 COPY --from=builder /app/node_modules ./node_modules
+RUN set -e; \
+    set -- /app/node_modules/.prisma/client/libquery_engine-linux-musl*.so.node; \
+    test "$#" -eq 1; test -s "$1"; \
+    node -e 'require(process.argv[1])' "$1"
+RUN set -e; \
+    set -- /app/node_modules/@prisma/engines/schema-engine-linux-musl*; \
+    test "$#" -eq 1; test -x "$1"; "$1" --version
 COPY --from=builder /app/apps/worker ./apps/worker
+COPY --from=builder /app/packages ./packages
 COPY --from=builder /app/package.json ./
 COPY --from=builder /app/package-lock.json ./
 

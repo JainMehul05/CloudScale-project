@@ -4,12 +4,22 @@ const { Worker, Queue } = require('bullmq');
 const axios = require('axios');
 const Docker = require('dockerode');
 const { PrismaClient } = require('@prisma/client');
-const simpleGit = require('simple-git');
+const { cloneRepository } = require('./git-repository');
 const fs = require('fs-extra');
 const path = require('path');
 const tar = require('tar-stream');
 const cron = require('node-cron');
 const Redis = require('ioredis');
+const { createDecipheriv, scrypt } = require('node:crypto');
+const deriveKey = require('node:util').promisify(scrypt);
+const { removeExpiredContainer } = require('./cleanup-container');
+const { followBuild } = require('./docker-build');
+const { processDeliveries, reportStatuses } = require('./github-deployments');
+const { grantedInstallations, installationToken, repositoryPath } = require('../../packages/github.cjs');
+
+const workloadNetwork = process.env.CLOUDSCALE_WORKLOAD_NETWORK;
+const dynamicPorts = Boolean(workloadNetwork) || process.env.CLOUDSCALE_DYNAMIC_PORTS === 'true';
+const testRun = process.env.CLOUDSCALE_TEST_RUN;
 
 const prisma = new PrismaClient();
 
@@ -58,15 +68,16 @@ async function publishLog(deploymentId, stage, message, progress = null) {
       progress,
       timestamp: new Date().toISOString(),
     };
-    await redis.publish(`logs:${deploymentId}`, JSON.stringify(logEntry));
+
     
-    await prisma.deploymentLog.create({
+    const record = await prisma.deploymentLog.create({
       data: {
         deploymentId,
         stage,
         message,
       },
     });
+    await redis.publish(`logs:${deploymentId}`, JSON.stringify({ ...logEntry, id: record.id }));
   } catch (err) {
     console.error(`[PublishLog] Failed for ${deploymentId}:`, err.message);
   }
@@ -79,12 +90,6 @@ async function updateDeploymentStatus(deploymentId, status, additionalData = {})
     ...additionalData,
   };
 
-  if (status === 'VALIDATING' || status === 'CLONING' || status === 'DETECTING' || status === 'BUILDING' || status === 'STARTING' || status === 'HEALTH_CHECK') {
-    if (!additionalData.startedAt) {
-      updateData.startedAt = new Date();
-    }
-  }
-
   if (status === 'RUNNING' || status === 'STOPPED') {
     updateData.completedAt = new Date();
   }
@@ -94,10 +99,11 @@ async function updateDeploymentStatus(deploymentId, status, additionalData = {})
     updateData.failedAt = new Date();
   }
 
-  await prisma.deployment.update({
-    where: { id: deploymentId },
+  const result = await prisma.deployment.updateMany({
+    where: { id: deploymentId, retirementReason: null },
     data: updateData,
   });
+  if (!result.count) throw new Error('Deployment was cancelled or superseded.');
 }
 
 async function cleanupOldDeployments() {
@@ -109,7 +115,8 @@ async function cleanupOldDeployments() {
   try {
     const oldDeployments = await prisma.deployment.findMany({
       where: {
-        status: { in: ['RUNNING', 'FAILED', 'STOPPED'] },
+        status: { in: ['FAILED', 'STOPPED'] },
+        retirementReason: null,
         createdAt: { lt: cutoffDate },
       },
       select: {
@@ -117,6 +124,7 @@ async function cleanupOldDeployments() {
         containerId: true,
         containerName: true,
         projectId: true,
+        imageName: true,
       },
     });
 
@@ -125,18 +133,18 @@ async function cleanupOldDeployments() {
     for (const deployment of oldDeployments) {
       try {
         if (deployment.containerId) {
+          await removeExpiredContainer(docker.getContainer(deployment.containerId), deployment, testRun);
+        }
+        if (deployment.imageName === `cloudscale/${deployment.projectId}:${deployment.id}`) {
           try {
-            const container = docker.getContainer(deployment.containerId);
-            await container.stop({ t: 10 }).catch(() => {});
-            await container.remove({ force: true }).catch(() => {});
-            console.log(`[Cleanup] Removed container: ${deployment.containerName || deployment.containerId}`);
-          } catch (containerError) {
-            console.error(`[Cleanup] Failed to remove container ${deployment.containerId}:`, containerError.message);
+            await docker.getImage(deployment.imageName).remove();
+          } catch (error) {
+            if (error.statusCode !== 404) throw error;
           }
         }
 
         const deploymentDir = path.join(deploymentsDir, deployment.id);
-        await fs.remove(deploymentDir).catch(() => {});
+        await fs.remove(deploymentDir);
 
         await prisma.deployment.delete({
           where: { id: deployment.id },
@@ -157,7 +165,6 @@ async function cleanupOldDeployments() {
 cron.schedule(CLEANUP_SCHEDULE, () => {
   cleanupOldDeployments();
 }, {
-  scheduled: true,
   timezone: 'UTC',
 });
 
@@ -171,7 +178,7 @@ function validateRepoUrl(url) {
     if (parsed.protocol !== 'https:') {
       throw new Error('Repository URL must use HTTPS');
     }
-    if (!parsed.hostname.endsWith('github.com')) {
+    if (parsed.hostname !== 'github.com' || Boolean(parsed.port || parsed.username || parsed.password)) {
       throw new Error('Only GitHub repositories are allowed (github.com)');
     }
     const blocked = [
@@ -412,6 +419,7 @@ function createTarStream(dir) {
     const pack = tar.pack();
     const entries = [];
 
+    let bytes = 0;
     function addFiles(currentDir, relativePath = '') {
       const items = fs.readdirSync(currentDir);
       for (const item of items) {
@@ -422,11 +430,15 @@ function createTarStream(dir) {
           continue;
         }
 
-        const stat = fs.statSync(fullPath);
+        const stat = fs.lstatSync(fullPath);
         if (stat.isDirectory()) {
           addFiles(fullPath, relPath);
-        } else {
-          entries.push({ path: relPath, fullPath });
+        } else if (stat.isFile()) {
+          bytes += stat.size;
+          if (bytes > 128 * 1024 * 1024 || entries.length >= 50_000) {
+            throw new Error('Docker build context exceeds the size or file-count limit.');
+          }
+          entries.push({ path: relPath.split(path.sep).join('/'), fullPath, mode: stat.mode & 0o777 });
         }
       }
     }
@@ -435,7 +447,7 @@ function createTarStream(dir) {
 
     for (const entry of entries) {
       const content = fs.readFileSync(entry.fullPath);
-      pack.entry({ name: entry.path }, content);
+      pack.entry({ name: entry.path, mode: entry.mode }, content);
     }
 
     pack.finalize();
@@ -466,10 +478,10 @@ async function removeDockerImage(imageName) {
   }
 }
 
-async function performHealthCheck(containerId, port, frameworkName = 'unknown', maxRetries = 10, intervalMs = 3000) {
+async function performHealthCheck(containerId, port, frameworkName = 'unknown', settings, maxRetries = 10, intervalMs = 3000) {
   const isStaticSite = frameworkName === 'static';
-  const healthPath = isStaticSite ? '/' : '/health';
-  const expectJson = !isStaticSite;
+  const healthPath = settings?.healthPath || (isStaticSite ? '/' : '/health');
+  const expectJson = settings ? false : !isStaticSite;
   
   // Use host.docker.internal to reach host from within container
   const healthCheckHost = process.env.HEALTH_CHECK_HOST || 'host.docker.internal';
@@ -483,13 +495,12 @@ async function performHealthCheck(containerId, port, frameworkName = 'unknown', 
         throw new Error('Container is not running');
       }
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-      const response = await fetch(`http://${healthCheckHost}:${port}${healthPath}`, {
+      const target = workloadNetwork ? inspect.Name.slice(1) + ':' + (settings?.port || 3000) : healthCheckHost + ':' + port;
+      const response = await fetch(`http://${target}${healthPath}`, {
         method: 'GET',
-        signal: controller.signal,
+        signal: AbortSignal.timeout(5000),
+        redirect: 'error',
       });
-      clearTimeout(timeoutId);
 
       if (response.ok) {
         if (expectJson) {
@@ -499,10 +510,12 @@ async function performHealthCheck(containerId, port, frameworkName = 'unknown', 
             return true;
           }
         } else {
-          // For static sites, any 2xx response is healthy
-          console.log(`[HealthCheck] Passed on attempt ${attempt}/${maxRetries} (static site)`);
+          await response.body?.cancel();
+          console.log(`[HealthCheck] Passed on attempt ${attempt}/${maxRetries}`);
           return true;
         }
+      } else {
+        await response.body?.cancel();
       }
       
       console.log(`[HealthCheck] Attempt ${attempt}/${maxRetries} failed with status ${response.status}, retrying in ${intervalMs}ms...`);
@@ -518,36 +531,28 @@ async function performHealthCheck(containerId, port, frameworkName = 'unknown', 
   throw new Error(`Health check failed after ${maxRetries} attempts`);
 }
 
-async function cleanupDeploymentResources(deploymentId, containerId, imageName, deploymentDir) {
-  console.log(`[Cleanup] Cleaning up resources for deployment ${deploymentId}`);
-  
-  if (containerId) {
-    try {
-      const container = docker.getContainer(containerId);
-      await container.stop({ t: 10 }).catch(() => {});
-      await container.remove({ force: true }).catch(() => {});
-      console.log(`[Cleanup] Removed container: ${containerId}`);
-    } catch (err) {
-      console.error(`[Cleanup] Failed to remove container ${containerId}:`, err.message);
-    }
-  }
-  
+async function cleanupDeploymentResources(deployment, container, imageName, deploymentDir) {
+  if (container) await removeExpiredContainer(container, deployment, testRun);
   if (imageName) {
     try {
-      const image = docker.getImage(imageName);
-      await image.remove({ force: true }).catch(() => {});
-      console.log(`[Cleanup] Removed image: ${imageName}`);
+      await docker.getImage(imageName).remove();
     } catch (err) {
-      console.error(`[Cleanup] Failed to remove image ${imageName}:`, err.message);
+      if (err.statusCode !== 404) throw err;
     }
   }
-  
-  try {
-    await fs.remove(deploymentDir).catch(() => {});
-    console.log(`[Cleanup] Removed deployment directory: ${deploymentDir}`);
-  } catch (err) {
-    console.error(`[Cleanup] Failed to remove deployment directory:`, err.message);
+  await fs.remove(deploymentDir);
+}
+
+async function localBuildPath(root, relative) {
+  const target = path.resolve(root, relative);
+  const physical = await fs.realpath(target);
+  const fromRoot = path.relative(root, physical);
+  if (path.isAbsolute(fromRoot) || fromRoot === '..' || fromRoot.startsWith(`..${path.sep}`) ||
+      path.relative(target, physical) || fromRoot.split(path.sep).some(part =>
+        part === '.git' || part === 'node_modules' || part === '.env' || part.startsWith('.env.'))) {
+    throw new Error('Docker build paths must stay within the checkout and cannot use symbolic links or excluded paths.');
   }
+  return target;
 }
 
 console.log('🚀 CloudScale Worker Engine Initialized...');
@@ -563,7 +568,6 @@ const worker = new Worker(
       repoUrl,
       branch,
       assignedPort,
-      environmentVariables = {},
     } = job.data;
 
     console.log('==================================================');
@@ -580,14 +584,41 @@ const worker = new Worker(
     let containerName;
     let buildLogs = '';
     let frameworkInfo;
+    let ownsJob = false;
+    let source;
 
     try {
-      await updateDeploymentStatus(deploymentId, 'VALIDATING');
+      const claimed = await prisma.deployment.updateMany({
+        where: {
+          id: deploymentId,
+          projectId,
+          retirementReason: null,
+          status: { in: job.stalledCounter > 0
+            ? ['QUEUED', 'VALIDATING', 'CLONING', 'DETECTING', 'BUILDING', 'STARTING', 'HEALTH_CHECK']
+            : ['QUEUED'] },
+        },
+        data: { status: 'VALIDATING', startedAt: new Date() },
+      });
+      if (!claimed.count) return;
+      ownsJob = true;
+      const deployment = await prisma.deployment.findUniqueOrThrow({
+        where: { id: deploymentId },
+        include: { project: { select: { userId: true, githubConnection: true } } },
+      });
+      source = deployment.githubSource;
+      const settings = source?.settings;
+      const appPort = settings?.port || 3000;
+      const portKey = `${appPort}/tcp`;
+      const sourceUrl = source ? `https://github.com${repositoryPath(source.repository).slice(6)}.git` : repoUrl;
+      if (source && (deployment.project.githubConnection?.id !== source.connectionId ||
+          !grantedInstallations(deployment.project.userId).includes(source.installationId))) {
+        throw new Error('GitHub repository access is no longer authorized.');
+      }
       await publishLog(deploymentId, 'VALIDATING', 'Validating repository URL...', DEPLOYMENT_STAGES.VALIDATING.progress);
       await job.updateProgress(DEPLOYMENT_STAGES.VALIDATING.progress);
 
       try {
-        validateRepoUrl(repoUrl);
+        validateRepoUrl(sourceUrl);
         await publishLog(deploymentId, 'VALIDATING', 'Repository URL validated.', DEPLOYMENT_STAGES.VALIDATING.progress);
       } catch (err) {
         throw new Error(`VALIDATING failed: ${err.message}`);
@@ -599,19 +630,30 @@ const worker = new Worker(
 
       try {
         await fs.remove(deploymentDir);
-        await simpleGit().clone(
-          repoUrl,
-          deploymentDir,
-          ['--branch', branch, '--single-branch']
-        );
+        const token = source
+          ? await installationToken(source.installationId, source.repositoryId, { contents: 'read' })
+          : undefined;
+        await cloneRepository({ url: sourceUrl, directory: deploymentDir, branch, commit: deployment.commitSha, token });
         await publishLog(deploymentId, 'CLONING', 'Repository cloned successfully.', DEPLOYMENT_STAGES.CLONING.progress);
       } catch (err) {
         throw new Error(`CLONING failed: ${err.message}`);
       }
 
+      let buildContext = deploymentDir;
+      let dockerfile = 'Dockerfile';
       try {
         await publishLog(deploymentId, 'CLONING', 'Checking for Dockerfile...', DEPLOYMENT_STAGES.CLONING.progress);
-        checkDockerfileExists(deploymentDir);
+        if (settings) {
+          buildContext = await localBuildPath(deploymentDir, settings.context);
+          const dockerfilePath = await localBuildPath(deploymentDir, settings.dockerfile);
+          dockerfile = path.relative(buildContext, dockerfilePath).split(path.sep).join('/');
+          if (dockerfile === '..' || dockerfile.startsWith('../') ||
+              !(await fs.stat(buildContext)).isDirectory() || !(await fs.stat(dockerfilePath)).isFile()) {
+            throw new Error('Dockerfile must be a regular file inside the build context.');
+          }
+        } else {
+          checkDockerfileExists(deploymentDir);
+        }
         await publishLog(deploymentId, 'CLONING', 'Dockerfile found.', DEPLOYMENT_STAGES.CLONING.progress);
       } catch (err) {
         throw new Error(`CLONING failed (Dockerfile check): ${err.message}`);
@@ -622,7 +664,7 @@ const worker = new Worker(
       await job.updateProgress(DEPLOYMENT_STAGES.DETECTING.progress);
 
       try {
-        frameworkInfo = detectFramework(deploymentDir);
+        frameworkInfo = detectFramework(buildContext);
         await publishLog(deploymentId, 'DETECTING', `Framework detected: ${frameworkInfo.name}${frameworkInfo.version ? ` v${frameworkInfo.version}` : ''}${frameworkInfo.packageManager ? ` (${frameworkInfo.packageManager})` : ''}`, DEPLOYMENT_STAGES.DETECTING.progress);
       } catch (err) {
         throw new Error(`DETECTING failed (framework detection): ${err.message}`);
@@ -641,58 +683,90 @@ const worker = new Worker(
       await job.updateProgress(DEPLOYMENT_STAGES.BUILDING.progress);
 
       buildLogs = '';
-      imageTag = `cloudscale/${projectName}:latest`;
+      imageTag = `cloudscale/${projectId}:${deploymentId}`;
 
       try {
-        const tarStream = await createTarStream(deploymentDir);
+        const tarStream = await createTarStream(buildContext);
 
         const buildStream = await docker.buildImage(tarStream, {
           t: imageTag,
+          dockerfile,
+          ...(testRun && { labels: JSON.stringify({
+            'cloudscale.testRun': testRun,
+            'cloudscale.deploymentId': deploymentId,
+            'cloudscale.projectId': projectId,
+          }) }),
         });
 
-        await new Promise((resolve, reject) => {
-          buildStream.on('data', (chunk) => {
-            const chunkStr = chunk.toString();
-            buildLogs += chunkStr;
-            publishLog(deploymentId, 'BUILDING', `[Docker Build] ${chunkStr.trim()}`, DEPLOYMENT_STAGES.BUILDING.progress);
-          });
-
-          buildStream.on('end', resolve);
-          buildStream.on('error', reject);
+        await followBuild(docker.modem, buildStream, (event) => {
+          const message = event.stream?.trim() || event.status || event.error;
+          if (!message) return;
+          buildLogs = (buildLogs + message + '\n').slice(-100000);
+          publishLog(deploymentId, 'BUILDING', message, DEPLOYMENT_STAGES.BUILDING.progress);
         });
 
+        await fs.remove(deploymentDir);
         await publishLog(deploymentId, 'BUILDING', 'Docker image built successfully.', DEPLOYMENT_STAGES.BUILDING.progress);
       } catch (buildError) {
         const errorMsg = `BUILDING failed: ${buildError.message}\nBuild logs:\n${cleanLogs(buildLogs)}`;
         throw new Error(errorMsg);
       }
 
-      await updateDeploymentStatus(deploymentId, 'STARTING');
+      containerName = `app-${projectName}-${deploymentId.slice(0, 8)}`;
+      await updateDeploymentStatus(deploymentId, 'STARTING', { containerName, imageName: imageTag });
       await publishLog(deploymentId, 'STARTING', 'Creating and starting container...', DEPLOYMENT_STAGES.STARTING.progress);
       await job.updateProgress(DEPLOYMENT_STAGES.STARTING.progress);
 
-      containerName = `app-${projectName}-${deploymentId.slice(0, 8)}`;
       container = undefined;
-
+      const variables = await prisma.environmentVariable.findMany({
+        where: { projectId, environment: deployment.environment },
+        select: { key: true, valueEncrypted: true },
+      });
+      const environmentVariables = Object.create(null);
+      if (variables.length) {
+        const password = process.env.ENV_ENCRYPTION_KEY;
+        if (!password) throw new Error('Worker encryption key is required');
+        const key = await deriveKey(password, 'cloudscale-salt-v1', 32);
+        for (const variable of variables) {
+          const { iv, tag, data } = JSON.parse(variable.valueEncrypted);
+          const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
+          decipher.setAuthTag(Buffer.from(tag, 'base64'));
+          environmentVariables[variable.key] = Buffer.concat([
+            decipher.update(Buffer.from(data, 'base64')),
+            decipher.final(),
+          ]).toString('utf8');
+        }
+      }
       const sanitizedEnvVars = sanitizeEnvVars(environmentVariables);
 
       try {
-        try {
-          const existingContainer = docker.getContainer(containerName);
-          await existingContainer.remove({ force: true }).catch(() => {});
-        } catch (e) {}
+        const existingContainer = docker.getContainer(containerName);
+        const existing = await existingContainer.inspect().catch(error => {
+          if (error.statusCode === 404) return null;
+          throw error;
+        });
+        if (existing) {
+          const labels = existing.Config.Labels || {};
+          if (labels['cloudscale.deploymentId'] !== deploymentId ||
+              labels['cloudscale.projectId'] !== projectId ||
+              (testRun && labels['cloudscale.testRun'] !== testRun)) {
+            throw new Error('Container name is already in use by an unrelated workload');
+          }
+          await existingContainer.remove({ force: true });
+        }
 
         container = await docker.createContainer({
           Image: imageTag,
           HostConfig: {
+            ...(workloadNetwork && { NetworkMode: workloadNetwork }),
             PortBindings: {
-              '3000/tcp': [{ HostPort: String(assignedPort), HostIp: '0.0.0.0' }],
+              [portKey]: [{ HostPort: (dynamicPorts || source) ? '' : String(assignedPort), HostIp: workloadNetwork ? '127.0.0.1' : '0.0.0.0' }],
             },
 
-            Memory: 512 * 1024 * 1024,
-            MemorySwap: 512 * 1024 * 1024,
+            Memory: (settings?.memoryMb || 512) * 1024 * 1024,
+            MemorySwap: (settings?.memoryMb || 512) * 1024 * 1024,
             CpuPeriod: 100000,
-            CpuQuota: 50000,
+            CpuQuota: (settings?.cpuPercent || 50) * 1000,
             PidsLimit: 100,
 
             Ulimits: [
@@ -722,10 +796,11 @@ const worker = new Worker(
             AutoRemove: false,
           },
           ExposedPorts: {
-            '3000/tcp': {},
+            [portKey]: {},
           },
-          Env: ['PORT=3000', ...Object.entries(sanitizedEnvVars).map(([k, v]) => `${k}=${v}`)],
+          Env: [...Object.entries(sanitizedEnvVars).filter(([key]) => key !== 'PORT').map(([k, v]) => `${k}=${v}`), `PORT=${appPort}`],
           Labels: {
+            ...(testRun && { 'cloudscale.testRun': testRun }),
             'cloudscale.projectId': projectId,
             'cloudscale.deploymentId': deploymentId,
           },
@@ -741,21 +816,11 @@ const worker = new Worker(
         const inspect = await container.inspect();
 
         if (!inspect.State.Running) {
-          const logs = await container.logs({ stdout: true, stderr: true });
-          throw new Error(`Container failed to start. Logs: ${cleanLogs(logs)}`);
+          throw new Error("Container exited before startup completed");
         }
 
         await publishLog(deploymentId, 'STARTING', 'Container verified running', DEPLOYMENT_STAGES.STARTING.progress);
       } catch (containerError) {
-        if (container) {
-          await container.remove({ force: true }).catch(() => {});
-        } else {
-          // Try to remove by name if container variable not set
-          try {
-            const existingContainer = docker.getContainer(containerName);
-            await existingContainer.remove({ force: true }).catch(() => {});
-          } catch (e) {}
-        }
         throw new Error(`STARTING failed: ${containerError.message}`);
       }
 
@@ -763,39 +828,47 @@ const worker = new Worker(
       await publishLog(deploymentId, 'HEALTH_CHECK', 'Running application health checks...', DEPLOYMENT_STAGES.HEALTH_CHECK.progress);
       await job.updateProgress(DEPLOYMENT_STAGES.HEALTH_CHECK.progress);
 
+      const publishedPort = Number((await container.inspect()).NetworkSettings.Ports[portKey]?.[0]?.HostPort);
+      if (!publishedPort) throw new Error('Docker did not publish a workload port');
       try {
-        await performHealthCheck(container.id, assignedPort, frameworkInfo?.name);
+        await performHealthCheck(container.id, publishedPort, frameworkInfo?.name, settings);
         await publishLog(deploymentId, 'HEALTH_CHECK', 'Health check passed!', DEPLOYMENT_STAGES.HEALTH_CHECK.progress);
       } catch (healthError) {
-        await cleanupDeploymentResources(deploymentId, container.id, imageTag, deploymentDir);
         throw new Error(`HEALTH_CHECK failed: ${healthError.message}`);
       }
 
       const deploymentUrl = `/deployments/${deploymentId}`;
       
-      await updateDeploymentStatus(deploymentId, 'RUNNING', {
+      const metadata = {
         containerId: container.id,
         containerName: containerName,
-        containerPort: 3000,
+        containerPort: appPort,
         imageName: imageTag,
-        liveUrl: `http://localhost:${assignedPort}`,
-        deploymentUrl: deploymentUrl,
-      });
-      await publishLog(deploymentId, 'RUNNING', `Container successfully provisioned! App live on port ${assignedPort}.`, DEPLOYMENT_STAGES.RUNNING.progress);
-      await job.updateProgress(DEPLOYMENT_STAGES.RUNNING.progress);
-
-      await prisma.deployment.update({
-        where: { id: deploymentId },
-        data: {
-          logs: cleanLogs(`Deployment completed successfully. 
-Repository cloned to ${deploymentDir}. 
-Docker image built: ${imageTag}.
-Container: ${containerName} (${container.id.slice(0, 12)})
-Port mapping: ${assignedPort} -> 3000
-Framework: ${frameworkInfo.name}${frameworkInfo.version ? ` v${frameworkInfo.version}` : ''}${frameworkInfo.packageManager ? ` (${frameworkInfo.packageManager})` : ''}
-Build logs:\n${cleanLogs(buildLogs)}`),
-        },
-      });
+        liveUrl: `http://${deploymentId}.localhost:${publishedPort}`,
+        deploymentUrl,
+        logs: cleanLogs(`Deployment completed successfully.\nPort mapping: ${publishedPort} -> ${appPort}\nBuild logs:\n${buildLogs}`),
+      };
+      if (source) {
+        await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId} FOR UPDATE`;
+          const result = await tx.deployment.updateMany({
+            where: { id: deploymentId, status: 'HEALTH_CHECK', retirementReason: null },
+            data: { ...metadata, status: 'RUNNING', completedAt: new Date(), githubStatusAttempts: 0, githubStatusRetryAt: new Date() },
+          });
+          if (!result.count) throw new Error('Deployment was cancelled or superseded.');
+          await tx.deployment.updateMany({
+            where: {
+              projectId, id: { not: deploymentId }, retirementReason: null, status: 'RUNNING',
+              trigger: deployment.trigger, pullRequest: deployment.pullRequest,
+              createdAt: { lte: deployment.createdAt },
+            },
+            data: { retirementReason: 'superseded', githubStatusAttempts: 0, githubStatusRetryAt: new Date() },
+          });
+        });
+      } else {
+        await updateDeploymentStatus(deploymentId, 'RUNNING', metadata);
+      }
+      await job.updateProgress(DEPLOYMENT_STAGES.RUNNING.progress).catch(() => {});
 
       await publishLog(deploymentId, 'RUNNING', 'Deployment completed successfully!', DEPLOYMENT_STAGES.RUNNING.progress);
 
@@ -804,13 +877,14 @@ Build logs:\n${cleanLogs(buildLogs)}`),
         imageTag: imageTag,
         containerId: container.id,
         containerName: containerName,
-        containerPort: 3000,
-        hostPort: assignedPort,
-        liveUrl: `http://localhost:${assignedPort}`,
+        containerPort: appPort,
+        hostPort: publishedPort,
+        liveUrl: `http://${deploymentId}.localhost:${publishedPort}`,
         deploymentUrl: `/deployments/${deploymentId}`,
         framework: frameworkInfo,
       };
     } catch (error) {
+      if (!ownsJob) throw error;
       const errorMessage = error instanceof Error ? error.message : String(error);
       const errorStack = error instanceof Error ? error.stack : undefined;
       
@@ -825,17 +899,24 @@ Build logs:\n${cleanLogs(buildLogs)}`),
 
       await publishLog(deploymentId, 'FAILED', `Deployment failed: ${errorMessage}`, DEPLOYMENT_STAGES.FAILED.progress);
 
+      let pendingCleanup = {};
       try {
-        await cleanupDeploymentResources(deploymentId, container?.id, imageTag, deploymentDir);
+        await cleanupDeploymentResources({ id: deploymentId, projectId }, container, imageTag, deploymentDir);
       } catch (cleanupError) {
+        pendingCleanup = { containerId: container?.id, imageName: imageTag };
         console.error('🗑️⚠️ Failed to cleanup deployment resources:', {
           deploymentId,
           error: cleanupError.message,
         });
       }
 
-      await updateDeploymentStatus(deploymentId, 'FAILED', {
-        logs: cleanLogs(errorMessage),
+      await prisma.deployment.updateMany({
+        where: { id: deploymentId, retirementReason: null },
+        data: {
+          status: 'FAILED', failedAt: new Date(), completedAt: new Date(), logs: cleanLogs(errorMessage),
+          githubStatusAttempts: 0, githubStatusRetryAt: new Date(),
+          ...pendingCleanup,
+        },
       });
 
       throw error;
@@ -855,11 +936,100 @@ Build logs:\n${cleanLogs(buildLogs)}`),
   }
 );
 
+const recoveryQueue = new Queue('deployment-queue', {
+  connection: {
+    ...redisConnection,
+    connectTimeout: 3000,
+    maxRetriesPerRequest: 1,
+    enableOfflineQueue: false,
+  },
+});
+recoveryQueue.on('error', error => console.error('Deployment recovery queue:', error.message));
+
+let stopping = false;
+let recoveryTimer;
+let recoveryTask;
+let githubTimer;
+let githubTask;
+async function recoverQueuedDeployments() {
+  const deployments = await prisma.deployment.findMany({
+    where: { status: 'QUEUED', retirementReason: null, createdAt: { lt: new Date(Date.now() - 15000) } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    include: { project: { select: { name: true, githubRepo: true, branch: true, port: true } } },
+  });
+  for (const deployment of deployments) {
+    if (stopping) return;
+    const { id, projectId, project } = deployment;
+    await recoveryQueue.add('build-job', {
+      deploymentId: id,
+      projectId,
+      projectName: project.name,
+      repoUrl: project.githubRepo,
+      branch: project.branch,
+      assignedPort: project.port,
+    }, { jobId: id });
+  }
+}
+
+async function cleanRetiredDeployments() {
+  const retired = await prisma.deployment.findMany({
+    where: { retirementReason: { not: null }, resourcesRemovedAt: null },
+    orderBy: { updatedAt: 'asc' },
+    take: 30,
+  });
+  for (const deployment of retired) {
+    if (stopping) return;
+    try {
+      const job = await recoveryQueue.getJob(deployment.id);
+      if (job && await job.isActive()) continue;
+      const identity = deployment.containerId || deployment.containerName;
+      const container = identity ? docker.getContainer(identity) : undefined;
+      await cleanupDeploymentResources(deployment, container,
+        `cloudscale/${deployment.projectId}:${deployment.id}`, path.join(deploymentsDir, deployment.id));
+      await prisma.deployment.updateMany({
+        where: { id: deployment.id, retirementReason: { not: null }, resourcesRemovedAt: null },
+        data: {
+          status: 'STOPPED', resourcesRemovedAt: new Date(), containerId: null, containerName: null,
+          containerPort: null, liveUrl: null, deploymentUrl: null, imageName: null,
+        },
+      });
+    } catch {
+      console.error('Deployment resource retirement will retry:', deployment.id);
+      await prisma.deployment.updateMany({
+        where: { id: deployment.id, resourcesRemovedAt: null },
+        data: { updatedAt: new Date() },
+      });
+    }
+  }
+}
+
+function scheduleGitHubWork() {
+  if (stopping) return;
+  githubTimer = setTimeout(() => {
+    githubTask = (async () => {
+      await cleanRetiredDeployments();
+      await processDeliveries(prisma);
+      await reportStatuses(prisma);
+    })().catch(() => console.error('GitHub deployment reconciliation will retry.')).finally(scheduleGitHubWork);
+  }, 3000);
+}
+scheduleGitHubWork();
+
+function scheduleRecovery() {
+  if (stopping) return;
+  recoveryTimer = setTimeout(() => {
+    recoveryTask = recoverQueuedDeployments()
+      .catch(error => console.error('Deployment queue recovery:', error.message))
+      .finally(scheduleRecovery);
+  }, 5000);
+}
+scheduleRecovery();
+
 worker.on('completed', (job, returnvalue) => {
   console.log(`✅ [Job ID: ${job.id}] COMPLETED SUCCESSFULLY!`);
   console.log('   Result:', returnvalue);
   
-  if (job.data?.deploymentId) {
+  if (returnvalue && job.data?.deploymentId) {
     publishLog(job.data.deploymentId, 'RUNNING', 'Job completed successfully', DEPLOYMENT_STAGES.RUNNING.progress);
   }
 });
@@ -912,6 +1082,12 @@ worker.on('error', (err) => {
 
 const gracefulShutdown = async (signal) => {
   console.log(`\n🛑 Received ${signal}. Shutting down gracefully...`);
+  stopping = true;
+  clearTimeout(recoveryTimer);
+  clearTimeout(githubTimer);
+  await recoveryTask;
+  await githubTask;
+  await recoveryQueue.close();
   await worker.close();
   await redis.quit();
   await prisma.$disconnect();

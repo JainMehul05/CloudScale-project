@@ -2,23 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { checkRateLimit, getClientIp, createRateLimitHeaders, RateLimitResult } from '../ratelimit';
 
 vi.mock('ioredis', () => {
-  const mockZRemRangeByScore = vi.fn().mockResolvedValue(0);
-  const mockZCard = vi.fn().mockResolvedValue(0);
-  const mockZAdd = vi.fn().mockResolvedValue(1);
-  const mockExpire = vi.fn().mockResolvedValue(1);
-  const mockZRange = vi.fn().mockResolvedValue([]);
+  const mockEval = vi.fn().mockImplementation(() => Promise.resolve([1, Date.now(), 1]));
   const mockConnect = vi.fn().mockResolvedValue(undefined);
 
   return {
-    Redis: vi.fn().mockImplementation(() => ({
-      status: 'ready',
-      zremrangebyscore: mockZRemRangeByScore,
-      zcard: mockZCard,
-      zadd: mockZAdd,
-      expire: mockExpire,
-      zrange: mockZRange,
-      connect: mockConnect,
-    })),
+    Redis: vi.fn(function () {
+      return { status: 'ready', eval: mockEval, connect: mockConnect };
+    }),
   };
 });
 
@@ -31,35 +21,28 @@ describe('Rate Limiting', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllEnvs();
     mockRedis = new Redis() as MockRedisInstance;
   });
 
   describe('getClientIp', () => {
-    it('should extract IP from x-forwarded-for header', () => {
-      const request = {
-        headers: new Map([['x-forwarded-for', '192.168.1.1, 10.0.0.1']]),
-        get: function(key: string) { return this.headers.get(key); }
-      } as any;
+    it('ignores forwarded addresses without a trusted proxy header', () => {
+      const request = new Request("http://localhost", { headers: [['x-forwarded-for', '192.168.1.1, 10.0.0.1']] });
       
       const ip = getClientIp(request);
-      expect(ip).toBe('192.168.1.1');
+      expect(ip).toBe('unknown');
     });
 
-    it('should extract IP from x-real-ip header', () => {
-      const request = {
-        headers: new Map([['x-real-ip', '192.168.1.2']]),
-        get: function(key: string) { return this.headers.get(key); }
-      } as any;
+    it('accepts a single valid IP from the configured proxy header', () => {
+      vi.stubEnv('TRUSTED_CLIENT_IP_HEADER', 'x-real-ip');
+      const request = new Request("http://localhost", { headers: [['x-real-ip', '192.168.1.2']] });
       
       const ip = getClientIp(request);
       expect(ip).toBe('192.168.1.2');
     });
 
     it('should return unknown when no IP headers', () => {
-      const request = {
-        headers: new Map(),
-        get: function(key: string) { return this.headers.get(key); }
-      } as any;
+      const request = new Request("http://localhost", { headers: {} });
       
       const ip = getClientIp(request);
       expect(ip).toBe('unknown');
@@ -68,8 +51,8 @@ describe('Rate Limiting', () => {
 
   describe('checkRateLimit', () => {
     it('should allow request under limit', async () => {
-      const mockZCard = vi.mocked(mockRedis.zcard);
-      mockZCard.mockResolvedValueOnce(0);
+      const mockZCard = vi.mocked(mockRedis.eval);
+      mockZCard.mockResolvedValueOnce([1, Date.now(), 1]);
 
       const result = await checkRateLimit({
         key: 'test:key',
@@ -83,8 +66,8 @@ describe('Rate Limiting', () => {
     });
 
     it('should reject request over limit', async () => {
-      const mockZCard = vi.mocked(mockRedis.zcard);
-      mockZCard.mockResolvedValueOnce(5);
+      const mockZCard = vi.mocked(mockRedis.eval);
+      mockZCard.mockResolvedValueOnce([5, Date.now(), 0]);
 
       const result = await checkRateLimit({
         key: 'test:key',
@@ -98,7 +81,7 @@ describe('Rate Limiting', () => {
     });
 
     it('should clean up expired entries', async () => {
-      const mockZRemRangeByScore = vi.mocked(mockRedis.zremrangebyscore);
+      const mockZRemRangeByScore = vi.mocked(mockRedis.eval);
       
       await checkRateLimit({
         key: 'test:key',
@@ -109,8 +92,8 @@ describe('Rate Limiting', () => {
       expect(mockZRemRangeByScore).toHaveBeenCalled();
     });
 
-    it('should fail-open on Redis error', async () => {
-      const mockZCard = vi.mocked(mockRedis.zcard);
+    it('should reject on Redis error', async () => {
+      const mockZCard = vi.mocked(mockRedis.eval);
       mockZCard.mockRejectedValueOnce(new Error('Redis connection failed'));
 
       const result = await checkRateLimit({
@@ -119,8 +102,8 @@ describe('Rate Limiting', () => {
         windowMs: 60000,
       });
 
-      expect(result.success).toBe(true);
-      expect(result.remaining).toBe(5);
+      expect(result.success).toBe(false);
+      expect(result.remaining).toBe(0);
     });
   });
 

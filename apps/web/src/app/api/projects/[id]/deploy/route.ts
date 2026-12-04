@@ -1,17 +1,9 @@
+import { ActivityAction, createActivityLog } from "@/lib/activity";
+import { Environment } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { Queue } from "bullmq";
-import { decryptEnvVarsForDeployment } from "@/lib/encryption";
-
-function getDeploymentQueue() {
-  return new Queue("deployment-queue", {
-    connection: {
-      host: process.env.REDIS_HOST || "localhost",
-      port: parseInt(process.env.REDIS_PORT || "6379", 10),
-    },
-  });
-}
+import { enqueueDeployment } from "@/lib/deployment-queue";
 
 export const dynamic = "force-dynamic";
 
@@ -41,29 +33,30 @@ export async function POST(
       return NextResponse.json({ error: "Project not found or access denied" }, { status: 404 });
     }
 
+    const body = await request.json().catch(() => null);
+    const environment = body?.environment ?? Environment.PRODUCTION;
+    if (!Object.values(Environment).includes(environment)) {
+      return NextResponse.json({ error: "Invalid deployment environment" }, { status: 400 });
+    }
     const deployment = await prisma.deployment.create({
       data: {
         projectId: project.id,
         status: "QUEUED",
+        environment,
       },
     });
 
-    const envVars = await prisma.environmentVariable.findMany({
-      where: { projectId: project.id },
-      select: { key: true, valueEncrypted: true },
-    });
-    const environmentVariables = await decryptEnvVarsForDeployment(envVars);
-
-    await getDeploymentQueue().add("build-job", {
+    await enqueueDeployment({
       deploymentId: deployment.id,
       projectId: project.id,
       projectName: project.name,
       repoUrl: project.githubRepo,
       branch: project.branch,
       assignedPort: project.port,
-      environmentVariables,
+
     });
 
+    await createActivityLog({ userId: userId, action: ActivityAction.DEPLOYMENT_STARTED, metadata: { projectId: project.id } });
     return NextResponse.json(
       {
         id: deployment.id,

@@ -1,17 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { Queue } from "bullmq";
-import { decryptEnvVarsForDeployment } from "@/lib/encryption";
-
-function getDeploymentQueue() {
-  return new Queue("deployment-queue", {
-    connection: {
-      host: process.env.REDIS_HOST || "localhost",
-      port: parseInt(process.env.REDIS_PORT || "6379", 10),
-    },
-  });
-}
+import { enqueueDeployment } from "@/lib/deployment-queue";
+import { requeueGitHubDeployment } from "@/lib/requeue-github-deployment";
 
 export const dynamic = "force-dynamic";
 
@@ -41,20 +32,23 @@ export async function POST(
       return NextResponse.json({ error: "Deployment not found or access denied" }, { status: 404 });
     }
 
+    if (deployment.commitSha) {
+      const next = ["RUNNING", "FAILED", "STOPPED"].includes(deployment.status)
+        ? await requeueGitHubDeployment(deployment)
+        : null;
+      return next
+        ? NextResponse.json({ success: true, newDeploymentId: next.id }, { status: 202 })
+        : NextResponse.json({ error: "This GitHub revision is no longer eligible to restart." }, { status: 409 });
+    }
+
     // Create a new deployment for the restart
     const newDeployment = await prisma.deployment.create({
       data: {
         projectId: deployment.projectId,
         status: "QUEUED",
+        environment: deployment.environment,
       },
     });
-
-    // Fetch environment variables
-    const envVars = await prisma.environmentVariable.findMany({
-      where: { projectId: deployment.projectId },
-      select: { key: true, valueEncrypted: true },
-    });
-    const environmentVariables = await decryptEnvVarsForDeployment(envVars);
 
     // Get project details
     const project = await prisma.project.findUnique({
@@ -66,14 +60,14 @@ export async function POST(
     }
 
     // Queue new deployment job
-    await getDeploymentQueue().add("build-job", {
+    await enqueueDeployment({
       deploymentId: newDeployment.id,
       projectId: project.id,
       projectName: project.name,
       repoUrl: project.githubRepo,
       branch: project.branch,
       assignedPort: project.port,
-      environmentVariables,
+
     });
 
     return NextResponse.json({ 

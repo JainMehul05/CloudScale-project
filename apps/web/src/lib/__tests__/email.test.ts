@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { generateVerificationToken, consumeVerificationToken } from '../email';
+import { generateVerificationToken, consumeVerificationToken, hashVerificationToken } from '../email';
 import { prisma } from '../prisma';
 
 vi.mock('../prisma', () => ({
@@ -74,7 +74,7 @@ describe('Email Verification', () => {
       expect(result).not.toBeNull();
       expect(result?.email).toBe('test@example.com');
       expect(result?.token).toBe('valid-token');
-      expect(mockDelete).toHaveBeenCalledWith({ where: { token: 'valid-token' } });
+      expect(mockDelete).toHaveBeenCalledWith({ where: { token: hashVerificationToken('valid-token') } });
     });
 
     it('should return null for non-existent token', async () => {
@@ -101,7 +101,7 @@ describe('Email Verification', () => {
       const result = await consumeVerificationToken('expired-token');
 
       expect(result).toBeNull();
-      expect(mockDelete).toHaveBeenCalledWith({ where: { token: 'expired-token' } });
+      expect(mockDelete).toHaveBeenCalledWith({ where: { token: hashVerificationToken('expired-token') } });
     });
 
     it('should not allow token reuse', async () => {

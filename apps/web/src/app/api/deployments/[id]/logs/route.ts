@@ -31,54 +31,74 @@ export async function GET(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    // Fetch structured logs from database
-    const structuredLogs = await prisma.deploymentLog.findMany({
-      where: { deploymentId },
-      orderBy: { timestamp: "asc" },
-      select: { stage: true, message: true, timestamp: true },
-    });
-
     const channel = `logs:${deploymentId}`;
     const subscriber = createRedisSubscriber();
-
-    await subscriber.connect().catch(() => {});
-
     const encoder = new TextEncoder();
+    let dispose: () => void = () => subscriber.disconnect();
 
-    const stream = new ReadableStream({
+    const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
-        const send = (data: string) => {
-          controller.enqueue(encoder.encode(`data: ${data}\n\n`));
+        const seen = new Set<string>();
+        const pending: string[] = [];
+        let ready = false;
+        let closed = false;
+        const emit = (value: string) => {
+          if (!closed) controller.enqueue(encoder.encode(value));
         };
-
-        const sendEvent = (event: string, data: string) => {
-          controller.enqueue(encoder.encode(`event: ${event}\n`));
-          controller.enqueue(encoder.encode(`data: ${data}\n\n`));
-        };
-
-        // Send historical structured logs
-        if (structuredLogs.length > 0) {
-          sendEvent("historical", JSON.stringify({ logs: structuredLogs }));
-        } else if (deployment.logs) {
-          // Fallback to legacy logs
-          sendEvent("historical", deployment.logs);
-        }
-
-        sendEvent("connected", JSON.stringify({ deploymentId, channel }));
-
-        await subscriber.subscribe(channel);
-
-        subscriber.on("message", (ch, message) => {
-          if (ch === channel) {
-            send(message);
+        const send = (message: string) => {
+          let id: string | undefined;
+          try {
+            ({ id } = JSON.parse(message) as { id?: string });
+          } catch {
+            return;
           }
-        });
-
-        request.signal.addEventListener("abort", () => {
-          subscriber.unsubscribe(channel).catch(() => {});
-          subscriber.quit().catch(() => {});
+          if (id && seen.has(id)) return;
+          if (id) seen.add(id);
+          emit(`data: ${message}\n\n`);
+        };
+        const heartbeat = setInterval(() => emit(": heartbeat\n\n"), 15000);
+        dispose = () => {
+          if (closed) return;
+          closed = true;
+          clearInterval(heartbeat);
+          request.signal.removeEventListener("abort", abort);
+          subscriber.disconnect();
+        };
+        const abort = () => {
+          if (closed) return;
+          dispose();
           controller.close();
+        };
+        request.signal.addEventListener("abort", abort, { once: true });
+        subscriber.on("close", abort);
+        subscriber.on("message", (name, message) => {
+          if (closed || name !== channel) return;
+          if (ready) send(message);
+          else pending.push(message);
         });
+        try {
+          if (request.signal.aborted) return abort();
+          await subscriber.connect();
+          await subscriber.subscribe(channel);
+          const history = await prisma.deploymentLog.findMany({
+            where: { deploymentId },
+            orderBy: [{ timestamp: "asc" }, { id: "asc" }],
+            select: { id: true, stage: true, message: true, timestamp: true },
+          });
+          for (const line of history) seen.add(line.id);
+          const logs = history.length ? history : (deployment.logs ?? "").split(/\r?\n/).filter(Boolean).map((message) => ({ message }));
+          emit(`event: historical\ndata: ${JSON.stringify({ logs })}\n\n`);
+          ready = true;
+          for (const message of pending) send(message);
+          pending.length = 0;
+        } catch (error) {
+          if (closed) return;
+          dispose();
+          controller.error(error);
+        }
+      },
+      cancel() {
+        dispose();
       },
     });
 

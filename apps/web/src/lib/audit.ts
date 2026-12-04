@@ -8,13 +8,14 @@ export enum AuditAction {
   LOGIN_FAILED = "LOGIN_FAILED",
   ACCOUNT_LOCKED = "ACCOUNT_LOCKED",
   PASSWORD_CHANGED = "PASSWORD_CHANGED",
+  SESSIONS_REVOKED = "SESSIONS_REVOKED",
   LOGOUT = "LOGOUT",
   EMAIL_VERIFIED = "EMAIL_VERIFIED",
   EMAIL_VERIFICATION_FAILED = "EMAIL_VERIFICATION_FAILED",
 }
 
 export interface AuditLogData {
-  userId: string;
+  userId?: string;
   action: AuditAction;
   metadata?: Prisma.InputJsonValue;
   ipAddress?: string;

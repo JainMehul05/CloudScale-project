@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { workloadUrl } from "@/lib/workload-url";
 import { prisma } from "@/lib/prisma";
 
 async function checkDeploymentOwnership(deploymentId: string, userId: string) {
@@ -55,12 +56,20 @@ export async function GET(
       STOPPED: "Deployment stopped",
     };
 
+    const status = deployment.retirementReason ? "STOPPED" : deployment.status;
     return NextResponse.json({
       id: deployment.id,
       projectId: deployment.projectId,
-      status: deployment.status,
-      progress: progressMap[deployment.status] ?? 0,
-      message: stageMessages[deployment.status] ?? deployment.status,
+      status,
+      progress: progressMap[status] ?? 0,
+      message: deployment.retirementReason ?? stageMessages[status] ?? status,
+      trigger: deployment.trigger,
+      commitSha: deployment.commitSha,
+      gitRef: deployment.gitRef,
+      pullRequest: deployment.pullRequest,
+      environment: deployment.environment,
+      retirementReason: deployment.retirementReason,
+      resourcesRemovedAt: deployment.resourcesRemovedAt,
       createdAt: deployment.createdAt,
       startedAt: deployment.startedAt,
       completedAt: deployment.completedAt,
@@ -69,7 +78,7 @@ export async function GET(
       containerName: deployment.containerName,
       containerPort: deployment.containerPort,
       imageName: deployment.imageName,
-      liveUrl: deployment.liveUrl,
+      liveUrl: workloadUrl(deployment),
     });
   } catch (error: unknown) {
     console.error("Error fetching deployment status:", error);

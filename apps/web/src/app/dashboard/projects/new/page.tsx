@@ -2,16 +2,17 @@
 
 export const dynamic = "force-dynamic";
 
-import { useState, useCallback } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Loader2, Plus, ArrowLeft, GitBranch, AlertCircle, CheckCircle2, XCircle } from "lucide-react";
+import { Loader2, Plus, ArrowLeft, GitBranch, AlertCircle, CheckCircle2 } from "lucide-react";
 import { DashboardLayout } from "@/components/cloudscale/DashboardLayout";
 import { Button } from "@/components/ui/button";
-import { validatePassword, PASSWORD_REQUIREMENTS } from "@/lib/password";
 import { cn, componentStyles } from "@/lib/design-system";
 import { useToast } from "@/components/cloudscale/ToastProvider";
+
+const subscribeToHydration = () => () => {};
 
 function SectionEyebrow({ children }: { children: React.ReactNode }) {
   return (
@@ -24,6 +25,7 @@ function SectionEyebrow({ children }: { children: React.ReactNode }) {
 export default function NewProjectPage() {
   const router = useRouter();
   const { addToast } = useToast();
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [isLoading, setIsLoading] = useState(false);
   const [formData, setFormData] = useState({
     name: "",
@@ -69,7 +71,7 @@ export default function NewProjectPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: formData.name.trim(),
-          githubRepo: formData.repository.trim(),
+          githubRepo: "https://github.com/" + formData.repository.trim(),
           branch: formData.branch.trim(),
           framework: formData.framework,
         }),
@@ -279,7 +281,7 @@ export default function NewProjectPage() {
               </Link>
               <Button
                 type="submit"
-                disabled={isLoading}
+                disabled={!hydrated || isLoading}
                 className={cn(componentStyles.button.primary, "flex items-center gap-2")}
               >
                 {isLoading ? (

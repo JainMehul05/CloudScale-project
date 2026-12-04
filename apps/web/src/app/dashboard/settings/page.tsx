@@ -62,6 +62,7 @@ export default function SettingsPage() {
   const [securityNotifications, setSecurityNotifications] = useState(true);
   
   // Appearance
+  const [deletionPassword, setDeletionPassword] = useState("");
   const [theme, setTheme] = useState<"system" | "light" | "dark">("system");
   const [compactMode, setCompactMode] = useState(false);
 
@@ -144,17 +145,18 @@ export default function SettingsPage() {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      await signOut({ callbackUrl: "/auth/signin" });
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to change password", "error");
     }
   };
 
   const handleRevokeSessions = async () => {
-    if (!confirm("Revoke all other sessions? You'll need to sign in again on other devices.")) return;
+    if (!confirm("Revoke all sessions? You will need to sign in again.")) return;
     try {
       const res = await fetch("/api/auth/revoke-sessions", { method: "POST" });
       if (!res.ok) throw new Error("Failed to revoke sessions");
-      showToast("All other sessions revoked", "success");
+      await signOut({ callbackUrl: "/auth/signin" });
     } catch {
       showToast("Failed to revoke sessions", "error");
     }
@@ -165,12 +167,16 @@ export default function SettingsPage() {
     const input = prompt(`This action is irreversible. Type "${confirmText}" to confirm:`);
     if (input !== confirmText) return;
     
+    if (!deletionPassword) return;
     try {
-      const res = await fetch("/api/auth/delete-account", { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed to delete account");
+      const res = await fetch("/api/auth/delete-account", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: deletionPassword }) });
+      if (!res.ok) {
+        const result = await res.json();
+        throw new Error(result.error ?? "Failed to delete account");
+      }
       await signOut({ callbackUrl: "/" });
-    } catch {
-      showToast("Failed to delete account", "error");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Failed to delete account", "error");
     }
   };
 
@@ -607,12 +613,18 @@ export default function SettingsPage() {
                     </div>
                   </div>
                   <p className="text-sm text-zinc-400 mb-6">
-                    Once you delete your account, there is no going back. All your projects, deployments, 
-                    environment variables, and data will be permanently removed.
+                    Delete your projects before deleting your account. Account deletion is permanent.
                   </p>
+                  <label className="block mb-4 text-sm">
+                    Current password
+                    <input type="password" autoComplete="current-password" value={deletionPassword}
+                      onChange={(event) => setDeletionPassword(event.target.value)}
+                      className="block mt-2 rounded border border-zinc-700 bg-black px-3 py-2" />
+                  </label>
                   <motion.button
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
+                    disabled={!deletionPassword}
                     onClick={handleDeleteAccount}
                     className={cn("flex items-center gap-2", componentStyles.button.danger)}
                   >

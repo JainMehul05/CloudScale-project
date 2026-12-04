@@ -1,0 +1,19 @@
+import { NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+
+export async function PATCH(request: Request) {
+  const session = await auth();
+  const id = session?.user?.id;
+  if (!id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await request.json().catch(() => null);
+  if (typeof body?.name !== "string" || !body.name.trim() || body.name.trim().length > 100) {
+    return NextResponse.json({ error: "Enter a name of 1 to 100 characters." }, { status: 400 });
+  }
+  if (body.email !== undefined && body.email !== session?.user?.email) {
+    return NextResponse.json({ error: "Email changes require a separate verification flow." }, { status: 400 });
+  }
+  await prisma.user.update({ where: { id }, data: { name: body.name.trim() } });
+  return NextResponse.json({ success: true });
+}

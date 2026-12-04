@@ -67,6 +67,7 @@ function SignInForm() {
   const error = searchParams.get("error");
   const registered = searchParams.get("registered");
 
+  const [verificationMessage, setVerificationMessage] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -207,6 +208,20 @@ function SignInForm() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.4, delay: 0.1 }}
             >
+              <button type="button" className="mb-2 text-sm text-blue-400" disabled={!email.trim()} onClick={async () => {
+                try {
+                  const res = await fetch("/api/auth/resend-verification", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email }),
+                  });
+                  const result = await res.json();
+                  setVerificationMessage(result.message ?? result.error ?? "Unable to resend right now.");
+                } catch {
+                  setVerificationMessage("Unable to resend right now.");
+                }
+              }}>Resend verification email</button>
+              {verificationMessage && <p role="status" className="mb-2 text-sm">{verificationMessage}</p>}
               <label htmlFor="email" className="block text-sm font-medium text-zinc-300 mb-1.5">
                 Email
               </label>

@@ -1,0 +1,23 @@
+{$CLOUDSCALE_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+
+	@github_webhook {
+		method POST
+		path /api/github/webhook
+	}
+	handle @github_webhook {
+		request_body {
+			max_size 1MiB
+		}
+		reverse_proxy web:3000
+	}
+
+	@operator remote_ip {$CLOUDSCALE_OPERATOR_CIDRS}
+	handle @operator {
+		reverse_proxy web:3000
+	}
+
+	handle {
+		respond "CloudScale access is restricted." 403
+	}
+}

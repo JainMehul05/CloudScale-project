@@ -181,12 +181,16 @@ export default function ProjectDetailPage({
     };
   }, [fetchProject]);
 
+  const [environment, setEnvironment] = useState("PRODUCTION");
+
   const handleDeploy = async () => {
     setIsDeploying(true);
     try {
       const { id: projectId } = await params;
       const res = await fetch(`/api/projects/${projectId}/deploy`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ environment }),
       });
 
       if (!res.ok) {
@@ -338,6 +342,11 @@ export default function ProjectDetailPage({
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
+                <select aria-label="Deployment environment" value={environment} onChange={(event) => setEnvironment(event.target.value)} className="rounded border border-zinc-700 bg-black px-2 py-1 text-sm">
+                  <option value="PRODUCTION">Production</option>
+                  <option value="PREVIEW">Preview</option>
+                  <option value="DEVELOPMENT">Development</option>
+                </select>
                 <Button
                   variant="default"
                   size="sm"
@@ -593,7 +602,7 @@ export default function ProjectDetailPage({
                 <div className="pt-4 border-t border-white/5 space-y-3">
                   <p className="text-xs text-zinc-500 font-medium uppercase tracking-wider">Repository</p>
                   <a
-                    href={`https://github.com/${project.githubRepo}`}
+                    href={`${project.githubRepo}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-2 font-mono text-white hover:text-cyan-400 transition-colors"
@@ -608,7 +617,7 @@ export default function ProjectDetailPage({
                   <Button
                     variant="destructive"
                     size="sm"
-                    onClick={() => confirmAction(project.id, "delete")}
+                    onClick={() => router.push(`/dashboard/projects/${project.id}/settings`)}
                     className="w-full gap-2"
                   >
                     <Trash2 className="w-4 h-4" />

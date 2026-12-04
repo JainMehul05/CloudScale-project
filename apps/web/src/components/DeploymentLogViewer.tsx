@@ -101,6 +101,8 @@ export function DeploymentLogViewer({
 
     eventSource.addEventListener("historical", (event) => {
       if (isMountedRef.current && event.data) {
+        pendingLogsRef.current = [];
+        setLogs([]);
         try {
           const parsed = JSON.parse(event.data);
           if (parsed.logs && Array.isArray(parsed.logs)) {
@@ -154,7 +156,6 @@ export function DeploymentLogViewer({
       if (isMountedRef.current) {
         setConnectionStatus("error");
         setError("Connection lost. Attempting to reconnect...");
-        eventSource.close();
       }
     };
 

@@ -3,7 +3,6 @@
 import { ReactNode } from "react";
 import { DashboardSidebar } from "./DashboardSidebar";
 import { DashboardHeader } from "./DashboardHeader";
-import { ToastProvider } from "./ToastProvider";
 import { CommandPalette } from "./CommandPalette";
 import { motion } from "framer-motion";
 
@@ -25,7 +24,7 @@ export function DashboardLayout({
   onMenuClick,
 }: DashboardLayoutProps) {
   return (
-    <ToastProvider>
+    <>
       <CommandPalette />
       <div className="min-h-screen bg-[#050505]">
         {/* Animated Grid Background */}
@@ -55,7 +54,7 @@ export function DashboardLayout({
           </main>
         </div>
       </div>
-    </ToastProvider>
+    </>
   );
 }
 

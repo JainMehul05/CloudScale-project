@@ -1,69 +1,33 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { consumeVerificationToken } from "@/lib/email";
-import { createAuditLog, AuditAction } from "@/lib/audit";
+import { hashVerificationToken } from "@/lib/email";
+import { AuditAction } from "@/lib/audit";
 
-export async function GET(request: NextRequest) {
-  const searchParams = request.nextUrl.searchParams;
-  const token = searchParams.get("token");
-
-  if (!token) {
-    return NextResponse.json(
-      { error: "Verification token is required" },
-      { status: 400 }
-    );
+export async function GET(request: Request) {
+  const token = new URL(request.url).searchParams.get("token");
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) {
+    return NextResponse.json({ error: "Invalid or expired verification token" }, { status: 400 });
   }
 
-  const verification = await consumeVerificationToken(token);
-  
-  if (!verification) {
-    return NextResponse.json(
-      { error: "Invalid or expired verification token" },
-      { status: 400 }
-    );
-  }
-
-  const user = await prisma.user.findUnique({
-    where: { email: verification.email },
-  });
-
-  if (!user) {
-    await createAuditLog({
-      userId: "unknown",
-      action: AuditAction.EMAIL_VERIFICATION_FAILED,
-      metadata: { reason: "User not found", email: verification.email },
+  try {
+    const verified = await prisma.$transaction(async (tx) => {
+      const digest = hashVerificationToken(token);
+      const now = new Date();
+      const stored = await tx.verificationToken.findUnique({ where: { token: digest } });
+      if (!stored) return false;
+      const consumed = await tx.verificationToken.deleteMany({ where: { token: digest, expires: { gt: now } } });
+      if (!consumed.count) return false;
+      const user = await tx.user.findUnique({ where: { email: stored.identifier }, select: { id: true } });
+      if (!user) return false;
+      const updated = await tx.user.updateMany({ where: { id: user.id, emailVerified: null }, data: { emailVerified: now } });
+      if (!updated.count) return false;
+      await tx.auditLog.create({ data: { userId: user.id, action: AuditAction.EMAIL_VERIFIED } });
+      return true;
     });
-    return NextResponse.json(
-      { error: "User not found" },
-      { status: 404 }
-    );
+    return verified
+      ? NextResponse.json({ message: "Email verified successfully. You can now sign in." })
+      : NextResponse.json({ error: "Invalid, expired, or already used verification token" }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Verification unavailable. Please retry." }, { status: 503 });
   }
-
-  if (user.emailVerified) {
-    await createAuditLog({
-      userId: user.id,
-      action: AuditAction.EMAIL_VERIFICATION_FAILED,
-      metadata: { reason: "Already verified" },
-    });
-    return NextResponse.json(
-      { error: "Email is already verified" },
-      { status: 400 }
-    );
-  }
-
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { emailVerified: new Date() },
-  });
-
-  await createAuditLog({
-    userId: user.id,
-    action: AuditAction.EMAIL_VERIFIED,
-    metadata: {},
-  });
-
-  return NextResponse.json(
-    { message: "Email verified successfully. You can now sign in." },
-    { status: 200 }
-  );
 }

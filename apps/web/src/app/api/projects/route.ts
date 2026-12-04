@@ -1,17 +1,10 @@
+import { ActivityAction, createActivityLog } from "@/lib/activity";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { workloadUrl } from "@/lib/workload-url";
 import { prisma } from "@/lib/prisma";
-import { Queue } from "bullmq";
-import { decryptEnvVarsForDeployment } from "@/lib/encryption";
-
-function getDeploymentQueue() {
-  return new Queue("deployment-queue", {
-    connection: {
-      host: process.env.REDIS_HOST || "localhost",
-      port: parseInt(process.env.REDIS_PORT || "6379", 10),
-    },
-  });
-}
+import { enqueueDeployment } from "@/lib/deployment-queue";
+import { createQueuedProject } from "@/lib/create-queued-project";
 
 export const dynamic = "force-dynamic";
 
@@ -24,23 +17,29 @@ export async function GET() {
 
     const userId = session.user.id;
 
-    let projects: Array<{ id: string; name: string; githubRepo: string; branch: string; port: number; userId: string; createdAt: Date; deployments: { id: string; status: string; liveUrl: string | null }[] }> = [];
-    try {
-      projects = await prisma.project.findMany({
+    const [projects, running] = await Promise.all([
+      prisma.project.findMany({
         where: { userId },
         include: {
           deployments: {
-            orderBy: { createdAt: "desc" },
+            where: { environment: "PRODUCTION", retirementReason: null },
+            select: { id: true, status: true, liveUrl: true, createdAt: true },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: 1,
           },
         },
         orderBy: {
           createdAt: "desc",
         },
-      });
-    } catch (dbError) {
-      throw dbError;
-    }
+      }),
+      prisma.deployment.findMany({
+        where: { project: { userId }, environment: "PRODUCTION", status: "RUNNING", retirementReason: null },
+        distinct: ["projectId"],
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, projectId: true, liveUrl: true },
+      }),
+    ]);
+    const urls = new Map(running.map((deployment) => [deployment.projectId, workloadUrl(deployment)]));
 
     const formattedProjects = projects.map((project) => {
       const latestDeployment = project.deployments[0];
@@ -49,10 +48,12 @@ export async function GET() {
         id: project.id,
         name: project.name,
         repository: project.githubRepo,
+        githubRepo: project.githubRepo,
+        latestDeployment: latestDeployment ? { ...latestDeployment, liveUrl: workloadUrl(latestDeployment) } : null,
         branch: project.branch,
-        framework: "Next.js",
+        framework: null,
         status: latestDeployment?.status ?? "QUEUED",
-        url: latestDeployment?.liveUrl ?? null,
+        url: urls.get(project.id) ?? null,
         createdAt: project.createdAt,
         updatedAt: project.createdAt,
         lastDeploymentId: latestDeployment?.id ?? null,
@@ -78,64 +79,39 @@ export async function POST(request: Request) {
 
     const userId = session.user.id;
 
-    const body = await request.json();
-    const { name, githubRepo, branch, framework } = body;
+    const body = await request.json().catch(() => null);
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    const githubRepo = typeof body?.githubRepo === "string" ? body.githubRepo.trim() : "";
+    const branch = typeof body?.branch === "string" ? body.branch.trim() : "main";
 
-    if (!name || !githubRepo) {
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(name) || !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(githubRepo)) {
       return NextResponse.json(
-        { error: "Name and GitHub Repo are required." },
+        { error: "Enter a valid project name and HTTPS GitHub repository URL." },
         { status: 400 }
       );
     }
 
-    const assignedPort = Math.floor(Math.random() * 900) + 3001;
+    const project = await createQueuedProject({ name, githubRepo, branch: branch || "main", userId });
+    const [deployment] = project.deployments;
 
-    let project;
-    try {
-      project = await prisma.project.create({
-        data: {
-          name,
-          githubRepo,
-          branch: branch || "main",
-          port: assignedPort,
-          userId,
-        },
-      });
-    } catch (dbError) {
-      throw dbError;
-    }
-
-    const deployment = await prisma.deployment.create({
-      data: {
-        projectId: project.id,
-        status: "QUEUED",
-      },
-    });
-
-    const envVars = await prisma.environmentVariable.findMany({
-      where: { projectId: project.id },
-      select: { key: true, valueEncrypted: true },
-    });
-
-    const environmentVariables = await decryptEnvVarsForDeployment(envVars);
-
-    await getDeploymentQueue().add("build-job", {
+    await enqueueDeployment({
       deploymentId: deployment.id,
       projectId: project.id,
       projectName: project.name,
       repoUrl: project.githubRepo,
       branch: project.branch,
       assignedPort: project.port,
-      environmentVariables,
+
     });
 
+    await createActivityLog({ userId: userId, action: ActivityAction.PROJECT_CREATED, metadata: { projectId: project.id } });
     return NextResponse.json(
       {
         id: project.id,
         name: project.name,
         repository: project.githubRepo,
         branch: project.branch,
-        framework: framework || "Next.js",
+        framework: null,
         status: "QUEUED",
         url: deployment.liveUrl ?? null,
         createdAt: project.createdAt,

@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
@@ -125,7 +125,6 @@ function EmptyState({ icon: Icon, title, description, actionLabel, onAction, var
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectData[]>([]);
-  const [filteredProjects, setFilteredProjects] = useState<ProjectData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<DeploymentStatus | "all">("all");
@@ -191,7 +190,7 @@ export default function ProjectsPage() {
     };
   }, [fetchProjects]);
 
-  useEffect(() => {
+  const filteredProjects = useMemo(() => {
     let result = [...projects];
 
     if (searchQuery) {
@@ -215,7 +214,7 @@ export default function ProjectsPage() {
       return 0;
     });
 
-    setFilteredProjects(result);
+    return result;
   }, [projects, searchQuery, statusFilter, sortBy, sortOrder]);
 
   const handleSort = (field: "name" | "createdAt") => {

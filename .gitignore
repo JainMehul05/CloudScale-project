@@ -7,3 +7,16 @@ build/
 *.log
 .DS_Store
 apps/worker/deployments/
+
+cookies*.txt
+**/cloudscale_backup.sql
+/test_env.json
+/artifacts/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+*.tfbackend
+crash.*.log

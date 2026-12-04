@@ -6,7 +6,8 @@ export default auth((req) => {
   const isOnApi = req.nextUrl.pathname.startsWith("/api");
   const isAuthApi = req.nextUrl.pathname.startsWith("/api/auth");
   const isAuthPage = req.nextUrl.pathname.startsWith("/auth/");
-  const isPublicApi = req.nextUrl.pathname === "/api/health";
+  const isPublicApi = req.nextUrl.pathname === "/api/health" ||
+    req.nextUrl.pathname === "/api/github/webhook";
 
   // Allow access to auth pages, auth API, and health endpoint without authentication
   if (isAuthPage || isAuthApi || isPublicApi) {
@@ -34,7 +35,6 @@ export default auth((req) => {
 });
 
 export const config = {
-  runtime: "nodejs",
   matcher: [
     /*
      * Match all request paths except for the ones starting with:

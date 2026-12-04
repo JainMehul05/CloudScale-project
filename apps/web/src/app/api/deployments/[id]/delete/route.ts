@@ -33,32 +33,33 @@ export async function DELETE(
       return NextResponse.json({ error: "Deployment not found or access denied" }, { status: 404 });
     }
 
-    // Stop and remove container if running
+    if ((deployment.retirementReason && !deployment.resourcesRemovedAt) ||
+        !["RUNNING", "FAILED", "STOPPED"].includes(deployment.status)) {
+      return NextResponse.json({ error: "Wait for deployment processing to finish." }, { status: 409 });
+    }
+
     if (deployment.containerId) {
+      const container = docker.getContainer(deployment.containerId);
       try {
-        const container = docker.getContainer(deployment.containerId);
-        await container.stop({ t: 10 }).catch(() => {});
-        await container.remove({ force: true }).catch(() => {});
-      } catch (dockerError) {
-        console.error("Docker container removal error:", dockerError);
+        const inspected = await container.inspect();
+        if (inspected.Config.Labels?.["cloudscale.deploymentId"] !== deploymentId ||
+            inspected.Config.Labels?.["cloudscale.projectId"] !== deployment.projectId) {
+          return NextResponse.json({ error: "Container ownership could not be verified." }, { status: 409 });
+        }
+        await container.remove({ force: true });
+      } catch (error) {
+        if (!(error && typeof error === "object" && "statusCode" in error && error.statusCode === 404)) throw error;
       }
     }
 
-    // Remove Docker image if exists
-    if (deployment.imageName) {
+    const ownedImage = `cloudscale/${deployment.projectId}:${deploymentId}`;
+    if (deployment.imageName === ownedImage) {
       try {
-        const image = docker.getImage(deployment.imageName);
-        await image.remove({ force: true }).catch(() => {});
-      } catch (dockerError) {
-        console.error("Docker image removal error:", dockerError);
+        await docker.getImage(ownedImage).remove();
+      } catch (error) {
+        if (!(error && typeof error === "object" && "statusCode" in error && error.statusCode === 404)) throw error;
       }
     }
-
-    // Clean up deployment directory
-    const fs = await import("fs-extra");
-    const path = await import("path");
-    const deploymentDir = path.join(process.cwd(), "apps", "worker", "deployments", deploymentId);
-    await fs.remove(deploymentDir).catch(() => {});
 
     // Delete the deployment record (cascade will delete DeploymentLogs)
     await prisma.deployment.delete({

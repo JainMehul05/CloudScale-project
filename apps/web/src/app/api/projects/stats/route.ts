@@ -11,33 +11,29 @@ export async function GET() {
 
     const userId = session.user.id;
 
-    const [totalProjects, runningDeployments, successfulDeployments, failedDeployments, recentDeployments] = await Promise.all([
+    const [totalProjects, activeProjects, runningDeployments, successfulDeployments, failedDeployments, totalDeployments] = await Promise.all([
       prisma.project.count({ where: { userId } }),
+      prisma.project.count({ where: { userId, deployments: { some: { status: "RUNNING" } } } }),
       prisma.deployment.count({
         where: { project: { userId }, status: "RUNNING" },
       }),
       prisma.deployment.count({
-        where: { project: { userId }, status: "RUNNING" },
+        where: { project: { userId }, completedAt: { not: null } },
       }),
       prisma.deployment.count({
         where: { project: { userId }, status: "FAILED" },
       }),
-      prisma.deployment.findMany({
-        where: { project: { userId } },
-        orderBy: { createdAt: "desc" },
-        take: 10,
-        select: { status: true },
-      }),
+      prisma.deployment.count({ where: { project: { userId } } }),
     ]);
 
-    const totalDeployments = recentDeployments.length;
     const successRate = totalDeployments > 0
       ? Math.round((successfulDeployments / totalDeployments) * 100)
       : 0;
 
     return NextResponse.json({
       totalProjects,
-      activeProjects: runningDeployments,
+      activeProjects,
+      runningDeployments,
       totalDeployments,
       successfulDeployments,
       failedDeployments,

@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run"
@@ -24,7 +24,7 @@
     "fs-extra": "^11.4.0",
     "ioredis": "^6.0.0",
     "lucide-react": "^1.30.0",
-    "next": "16.3.0",
+    "next": "16.5.0",
     "next-auth": "^5.0.0-beta.32",
     "react": "19.2.8",
     "react-dom": "19.2.8",
@@ -37,15 +37,15 @@
     "@types/bcryptjs": "^2.4.6",
     "@types/dockerode": "^4.0.1",
     "@types/fs-extra": "^11.0.4",
-    "@types/node": "^20.19.43",
+    "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@vitest/coverage-v8": "^2.1.0",
+    "@vitest/coverage-v8": "5.1.2",
     "eslint": "^9",
-    "eslint-config-next": "16.3.0",
+    "eslint-config-next": "16.5.0",
     "prisma": "^6.19.3",
     "tailwindcss": "^4",
     "typescript": "^5.9.3",
-    "vitest": "^2.1.0"
+    "vitest": "5.1.2"
   }
 }

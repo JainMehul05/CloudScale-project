@@ -1,5 +1,7 @@
+import { ActivityAction, createActivityLog } from "@/lib/activity";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { workloadUrl } from "@/lib/workload-url";
 import { prisma } from "@/lib/prisma";
 
 async function checkProjectOwnership(projectId: string, userId: string) {
@@ -49,7 +51,15 @@ export async function GET(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const latestDeployment = project.deployments[0];
+    const production = { projectId, environment: "PRODUCTION", retirementReason: null } as const;
+    const [latestDeployment, healthyProduction] = await Promise.all([
+      prisma.deployment.findFirst({ where: production, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, status: true } }),
+      prisma.deployment.findFirst({
+        where: { ...production, status: "RUNNING" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, liveUrl: true },
+      }),
+    ]);
 
     return NextResponse.json({
       id: project.id,
@@ -58,15 +68,20 @@ export async function GET(
       branch: project.branch,
       framework: "Next.js",
       status: latestDeployment?.status ?? "QUEUED",
-      url: latestDeployment?.liveUrl ?? null,
+      url: healthyProduction ? workloadUrl(healthyProduction) : null,
       createdAt: project.createdAt,
       updatedAt: project.createdAt,
       lastDeploymentId: latestDeployment?.id ?? null,
       deployments: project.deployments.map((d) => ({
         id: d.id,
-        status: d.status,
+        status: d.retirementReason ? "STOPPED" : d.status,
+        trigger: d.trigger,
+        commitSha: d.commitSha,
+        gitRef: d.gitRef,
+        pullRequest: d.pullRequest,
+        deploymentUrl: d.retirementReason ? null : d.deploymentUrl,
         createdAt: d.createdAt,
-        liveUrl: d.liveUrl,
+        liveUrl: workloadUrl(d),
         containerId: d.containerId,
         containerName: d.containerName,
         containerPort: d.containerPort,
@@ -140,6 +155,7 @@ export async function PATCH(
       },
     });
 
+    await createActivityLog({ userId: session.user.id, action: ActivityAction.PROJECT_UPDATED, metadata: { projectId: projectId } });
     return NextResponse.json(updatedProject);
   } catch (error: unknown) {
     console.error("Error updating project:", error);
@@ -167,9 +183,19 @@ export async function DELETE(
       return NextResponse.json({ error: "Project not found or access denied" }, { status: 404 });
     }
 
-    await prisma.project.delete({
-      where: { id: projectId },
+    const userId = session.user.id;
+    const deleted = await prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "Project" WHERE "id" = ${projectId} AND "userId" = ${userId} FOR UPDATE
+      `;
+      if (!locked.length || await tx.deployment.count({ where: { projectId } })) return false;
+      await tx.project.delete({ where: { id: projectId } });
+      return true;
     });
+    if (!deleted) {
+      return NextResponse.json({ error: "Delete the project's deployments before deleting this project." }, { status: 409 });
+    }
+    await createActivityLog({ userId, action: ActivityAction.PROJECT_DELETED, metadata: { projectId } });
 
     return NextResponse.json({ success: true, message: "Project deleted successfully" });
   } catch (error: unknown) {

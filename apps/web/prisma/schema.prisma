@@ -16,6 +16,7 @@ model Project {
   userId      String
   user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   deployments Deployment[]
+  githubConnection GitHubConnection?
   envVars     EnvironmentVariable[]
   createdAt   DateTime     @default(now())
 
@@ -40,6 +41,7 @@ model Deployment {
   projectId     String
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   status        DeploymentStatus @default(QUEUED)
+  environment   Environment @default(PRODUCTION)
   logs          String?  @db.Text
   aiDiagnosis   Json?
   createdAt     DateTime @default(now())
@@ -55,9 +57,59 @@ model Deployment {
   liveUrl         String?
   deploymentUrl   String?
   deploymentLogs  DeploymentLog[]
+  trigger         DeploymentTrigger @default(MANUAL)
+  commitSha       String?
+  gitRef          String?
+  pullRequest     Int?
+  githubDeliveryId String?
+  githubSource    Json?
+  retirementReason String?
+  resourcesRemovedAt DateTime?
+  githubReportedState String?
+  githubStatusAttempts Int @default(0)
+  githubStatusRetryAt DateTime @default(now())
 
+  @@unique([projectId, githubDeliveryId])
+  @@index([projectId, trigger, pullRequest, createdAt])
+  @@index([retirementReason, resourcesRemovedAt])
   @@index([projectId, status])
   @@index([status, createdAt])
+}
+
+enum DeploymentTrigger {
+  MANUAL
+  GITHUB_PUSH
+  GITHUB_PULL_REQUEST
+}
+
+model GitHubConnection {
+  id             String   @id @default(uuid())
+  projectId      String   @unique
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  installationId String
+  repositoryId   String
+  repository     String
+  productionBranch String
+  autoDeploy     Boolean  @default(false)
+  previews       Boolean  @default(false)
+  settings       Json     @default("{}")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([installationId, repositoryId])
+}
+
+model GitHubDelivery {
+  id            String   @id
+  installationId String
+  event         Json
+  receivedAt    DateTime @default(now())
+  nextAttemptAt DateTime @default(now())
+  processedAt   DateTime?
+  attempts      Int      @default(0)
+  lastError     String?
+
+  @@index([processedAt, nextAttemptAt])
 }
 
 model DeploymentLog {
@@ -98,6 +150,7 @@ model User {
   image                String?
   password             String?
   failedLoginAttempts  Int       @default(0)
+  sessionVersion       Int       @default(0)
   lockedUntil          DateTime?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
@@ -145,8 +198,8 @@ model VerificationToken {
 
 model AuditLog {
   id        String   @id @default(uuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   action    String
   metadata  Json?
   ipAddress String?

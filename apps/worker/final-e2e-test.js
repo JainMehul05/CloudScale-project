@@ -4,7 +4,7 @@ const { Queue } = require('bullmq');
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 const Docker = require('dockerode');
-const simpleGit = require('simple-git');
+const { cloneRepository } = require('./git-repository');
 const fs = require('fs-extra');
 const path = require('path');
 const tar = require('tar-stream');
@@ -372,7 +372,7 @@ async function processDeploymentInline(deploymentId, projectId, projectName, rep
     await updateDeploymentStatus(deploymentId, 'CLONING');
     await publishLog(deploymentId, 'CLONING', 'Cloning GitHub repository...', 35);
     await fs.remove(deploymentDir);
-    await simpleGit().clone(repoUrl, deploymentDir, ['--branch', branch, '--single-branch']);
+    await cloneRepository({ url: repoUrl, directory: deploymentDir, branch });
     await publishLog(deploymentId, 'CLONING', 'Repository cloned successfully.', 35);
     
     await publishLog(deploymentId, 'CLONING', 'Checking for Dockerfile...', 35);

@@ -393,7 +393,7 @@ export function EnvironmentVariableManager({
                     <motion.button
                       whileHover={{ scale: 1.1 }}
                       whileTap={{ scale: 0.9 }}
-                      onClick={() => { setIsEditing(envVar.id); setShowValue(envVar.id); }}
+                      onClick={() => { setIsEditing(envVar.id); setShowValue(null); }}
                       className="p-2 text-zinc-500 hover:text-white hover:bg-white/10 rounded-lg"
                       aria-label="Edit value"
                     >

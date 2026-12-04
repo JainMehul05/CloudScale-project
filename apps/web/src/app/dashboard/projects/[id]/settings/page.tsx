@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { cn, componentStyles } from "@/lib/design-system";
 import { useToast } from "@/components/cloudscale/ToastProvider";
 import { ConfirmDialog } from "@/components/cloudscale/ConfirmDialog";
+import { GitHubProjectSettings } from "@/components/cloudscale/GitHubProjectSettings";
 
 interface ProjectData {
   id: string;
@@ -37,7 +38,7 @@ interface ProjectData {
   archivedAt?: string | null;
 }
 
-type Tab = "general" | "danger";
+type Tab = "general" | "github" | "danger";
 
 export default function ProjectSettingsPage() {
   const params = useParams();
@@ -95,9 +96,10 @@ export default function ProjectSettingsPage() {
 
   useEffect(() => {
     mountedRef.current = true;
-    fetchProject();
+    const initialFetch = setTimeout(fetchProject, 0);
 
     return () => {
+      clearTimeout(initialFetch);
       mountedRef.current = false;
       if (abortControllerRef.current) abortControllerRef.current.abort();
     };
@@ -186,7 +188,7 @@ export default function ProjectSettingsPage() {
         <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "p-12 text-center max-w-md mx-auto")}>
           <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-4" />
           <h2 className="text-xl font-semibold text-white mb-2">Project Not Found</h2>
-          <p className="text-zinc-500 mb-6">The requested project does not exist or you don't have access to it.</p>
+          <p className="text-zinc-500 mb-6">The requested project does not exist or you don&apos;t have access to it.</p>
           <Link
             href="/dashboard/projects"
             className={cn("inline-flex items-center gap-2", componentStyles.button.primary)}
@@ -201,6 +203,7 @@ export default function ProjectSettingsPage() {
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: "general", label: "General", icon: <Archive className="w-4 h-4" /> },
+    { id: "github", label: "GitHub", icon: <RotateCcw className="w-4 h-4" /> },
     { id: "danger", label: "Danger Zone", icon: <Trash2 className="w-4 h-4" /> },
   ];
 
@@ -312,6 +315,7 @@ export default function ProjectSettingsPage() {
           </div>
         </motion.div>
 
+        {activeTab === "github" && <GitHubProjectSettings key={projectId} projectId={projectId} />}
         {activeTab === "danger" && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}

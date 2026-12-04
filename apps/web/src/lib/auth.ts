@@ -3,7 +3,7 @@ import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
-import { checkRateLimit } from "@/lib/ratelimit";
+import { checkRateLimit, getClientIp } from "@/lib/ratelimit";
 import { createAuditLog, AuditAction } from "@/lib/audit";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -16,16 +16,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         password: { label: "Password", type: "password" },
       },
       authorize: async (credentials, req) => {
-        console.log('[NextAuth] authorize called with:', credentials);
-        if (!credentials?.email || !credentials?.password) {
-          console.log('[NextAuth] Missing credentials');
+        if (typeof credentials?.email !== "string" || typeof credentials?.password !== "string") {
           return null;
         }
 
-        const email = credentials.email as string;
-        const ip = req?.headers?.get("x-forwarded-for")?.split(",")[0]?.trim() 
-          || req?.headers?.get("x-real-ip") 
-          || "unknown";
+        const email = credentials.email.trim().toLowerCase();
+        const ip = getClientIp(req);
 
         const ipRateLimit = await checkRateLimit({
           key: `login:ip:${ip}`,
@@ -39,7 +35,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         });
 
         if (!ipRateLimit.success || !emailRateLimit.success) {
-          console.log('[NextAuth] Rate limited:', { ip, email, ipRateLimit, emailRateLimit });
           return null;
         }
 
@@ -48,7 +43,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         });
 
         if (!user || !user.password) {
-          console.log('[NextAuth] User not found or no password');
           return null;
         }
 
@@ -60,7 +54,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             metadata: { reason: "Email not verified" },
             ipAddress: ip,
           });
-          console.log('[NextAuth] Email not verified for:', user.email);
           return null;
         }
 
@@ -72,7 +65,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             metadata: { reason: "Account locked", lockedUntil: user.lockedUntil },
             ipAddress: ip,
           });
-          console.log('[NextAuth] Account locked until:', user.lockedUntil);
           return null;
         }
 
@@ -82,51 +74,44 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         );
 
         if (!isValid) {
-          // Increment failed login attempts
-          const failedAttempts = user.failedLoginAttempts + 1;
-          const MAX_FAILED_ATTEMPTS = 5;
-          const LOCK_DURATION_MS = 15 * 60 * 1000; // 15 minutes
-
-          if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
-            await prisma.user.update({
-              where: { id: user.id },
-              data: {
-                failedLoginAttempts: failedAttempts,
-                lockedUntil: new Date(Date.now() + LOCK_DURATION_MS),
-              },
+          const now = new Date();
+          const lockDuration = 15 * 60 * 1000;
+          const failedAttempts = await prisma.$transaction(async (tx) => {
+            await tx.user.updateMany({
+              where: { id: user.id, lockedUntil: { lte: now } },
+              data: { failedLoginAttempts: 0, lockedUntil: null },
             });
-            await createAuditLog({
-              userId: user.id,
-              action: AuditAction.ACCOUNT_LOCKED,
-              metadata: { failedAttempts, lockDurationMs: LOCK_DURATION_MS },
-              ipAddress: ip,
+            const result = await tx.user.updateMany({
+              where: { id: user.id, password: user.password, lockedUntil: null },
+              data: { failedLoginAttempts: { increment: 1 } },
             });
-            console.log('[NextAuth] Account locked due to failed attempts:', user.email);
-          } else {
-            await prisma.user.update({
-              where: { id: user.id },
-              data: { failedLoginAttempts: failedAttempts },
-            });
-          }
+            if (!result.count) return 0;
+            const current = await tx.user.findUniqueOrThrow({ where: { id: user.id }, select: { failedLoginAttempts: true } });
+            if (current.failedLoginAttempts >= 5) {
+              await tx.user.update({ where: { id: user.id }, data: { lockedUntil: new Date(now.getTime() + lockDuration) } });
+              await tx.auditLog.create({ data: { userId: user.id, action: AuditAction.ACCOUNT_LOCKED, ipAddress: ip } });
+            }
+            return current.failedLoginAttempts;
+          });
           await createAuditLog({
             userId: user.id,
             action: AuditAction.LOGIN_FAILED,
             metadata: { failedAttempts, reason: "Invalid password" },
             ipAddress: ip,
           });
-          console.log('[NextAuth] Invalid password, failed attempts:', failedAttempts);
           return null;
         }
 
         // Successful login - reset failed attempts and lock
-        await prisma.user.update({
-          where: { id: user.id },
+        const reset = await prisma.user.updateMany({
+          where: { id: user.id, sessionVersion: user.sessionVersion, OR: [{ lockedUntil: null }, { lockedUntil: { lte: new Date() } }] },
           data: {
             failedLoginAttempts: 0,
             lockedUntil: null,
           },
         });
 
+        if (!reset.count) return null;
         await createAuditLog({
           userId: user.id,
           action: AuditAction.LOGIN_SUCCESS,
@@ -134,12 +119,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           ipAddress: ip,
         });
 
-        console.log('[NextAuth] Auth successful for:', user.email);
         return {
           id: user.id,
           email: user.email,
           name: user.name,
           image: user.image,
+          sessionVersion: user.sessionVersion,
         };
       },
     }),
@@ -148,7 +133,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
+        token.sessionVersion = (user as { sessionVersion?: number }).sessionVersion;
       }
+      if (typeof token.id !== "string" || typeof token.sessionVersion !== "number") return null;
+      const current = await prisma.user.findUnique({ where: { id: token.id }, select: { name: true, sessionVersion: true } });
+      if (!current || current.sessionVersion !== token.sessionVersion) return null;
+      token.name = current.name;
       return token;
     },
     async session({ session, token }) {

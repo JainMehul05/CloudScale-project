@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: cloudscale123
       POSTGRES_DB: cloudscale
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -24,7 +24,7 @@ services:
     container_name: cloudscale_redis
     restart: always
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     networks:
       - cloudscale-network
     healthcheck:
@@ -37,11 +37,6 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
-      args:
-        ENV_ENCRYPTION_KEY: "${ENV_ENCRYPTION_KEY}"
-        NEXTAUTH_SECRET: "${NEXTAUTH_SECRET}"
-        NEXTAUTH_URL: "${NEXTAUTH_URL}"
-        NEXT_PUBLIC_DEV_MODE: "true"
     container_name: cloudscale_web
     restart: always
     environment:
@@ -50,13 +45,24 @@ services:
       REDIS_PORT: "6379"
       NEXTAUTH_SECRET: "${NEXTAUTH_SECRET}"
       NEXTAUTH_URL: "${NEXTAUTH_URL}"
+      GITHUB_APP_ID: "${GITHUB_APP_ID:-}"
+      GITHUB_APP_PRIVATE_KEY: "${GITHUB_APP_PRIVATE_KEY:-}"
+      GITHUB_INSTALLATION_GRANTS: "${GITHUB_INSTALLATION_GRANTS:-}"
+      GITHUB_WEBHOOK_SECRET: "${GITHUB_WEBHOOK_SECRET:-}"
+      CLOUDSCALE_WORKLOAD_PROXY_HOST: "host.docker.internal"
+      CLOUDSCALE_WORKLOAD_NETWORK: "cloudscale-workloads"
+      VERIFICATION_MAIL_ENDPOINT: "${VERIFICATION_MAIL_ENDPOINT:-}"
+      VERIFICATION_MAIL_API_KEY: "${VERIFICATION_MAIL_API_KEY:-}"
+      TRUSTED_CLIENT_IP_HEADER: "${TRUSTED_CLIENT_IP_HEADER:-}"
+      VERIFICATION_MAIL_FROM: "${VERIFICATION_MAIL_FROM:-}"
       ENV_ENCRYPTION_KEY: "${ENV_ENCRYPTION_KEY}"
-      NEXT_PUBLIC_DEV_MODE: "true"
       DOCKER_HOST: "unix:///var/run/docker.sock"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "3000:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
@@ -64,6 +70,7 @@ services:
         condition: service_healthy
     networks:
       - cloudscale-network
+      - workloads
     healthcheck:
       test: ["CMD", "node", "-e", "const http = require('http'); http.get('http://localhost:3000/api/health', (res) => { process.exit(res.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1));"]
       interval: 30s
@@ -84,6 +91,13 @@ services:
       ENV_ENCRYPTION_KEY: "${ENV_ENCRYPTION_KEY}"
       DOCKER_HOST: "unix:///var/run/docker.sock"
       HEALTH_CHECK_HOST: "host.docker.internal"
+      CLOUDSCALE_DYNAMIC_PORTS: "true"
+      CLOUDSCALE_WORKLOAD_NETWORK: "cloudscale-workloads"
+      NEXTAUTH_URL: "${NEXTAUTH_URL:-}"
+      GITHUB_APP_ID: "${GITHUB_APP_ID:-}"
+      GITHUB_APP_PRIVATE_KEY: "${GITHUB_APP_PRIVATE_KEY:-}"
+      GITHUB_INSTALLATION_GRANTS: "${GITHUB_INSTALLATION_GRANTS:-}"
+      GITHUB_REPORT_STATUSES: "${GITHUB_REPORT_STATUSES:-false}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
@@ -93,11 +107,15 @@ services:
         condition: service_healthy
     networks:
       - cloudscale-network
+      - workloads
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
 networks:
   cloudscale-network:
+    driver: bridge
+  workloads:
+    name: cloudscale-workloads
     driver: bridge
 
 volumes:

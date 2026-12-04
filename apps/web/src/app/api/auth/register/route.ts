@@ -1,126 +1,49 @@
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { prisma } from "@/lib/prisma";
 import { checkRateLimit, getClientIp, createRateLimitHeaders } from "@/lib/ratelimit";
 import { validatePassword } from "@/lib/password";
 import { createAuditLog, AuditAction } from "@/lib/audit";
 import { generateVerificationToken, sendVerificationEmail } from "@/lib/email";
 
-export async function POST(request: NextRequest) {
+const registrationMessage = "If further verification is required, check your email for a verification link.";
+
+export async function POST(request: Request) {
   const ip = getClientIp(request);
-  const rateLimitResult = await checkRateLimit({
-    key: `register:${ip}`,
-    limit: 5,
-    windowMs: 60 * 60 * 1000,
-  });
+  const limit = await checkRateLimit({ key: `register:${ip}`, limit: 5, windowMs: 3600000 });
+  const headers = createRateLimitHeaders(limit);
+  if (!limit.success) {
+    return NextResponse.json({ error: "Too many registration attempts." }, { status: 429, headers });
+  }
 
-  const headers = createRateLimitHeaders(rateLimitResult);
-
-  if (!rateLimitResult.success) {
-    return NextResponse.json(
-      { error: "Too many registration attempts. Please try again later." },
-      { status: 429, headers }
-    );
+  const body = await request.json().catch(() => null);
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  const password = body?.password;
+  const name = typeof body?.name === "string" ? body.name.trim() : null;
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      typeof password !== "string" || Buffer.byteLength(password) > 72 || (name && name.length > 100)) {
+    return NextResponse.json({ error: "Invalid registration details." }, { status: 400, headers });
+  }
+  const validation = validatePassword(password);
+  if (!validation.valid) {
+    return NextResponse.json({ error: "Password does not meet requirements", details: validation.errors }, { status: 400, headers });
   }
 
   try {
-    const body = await request.json();
-    const { name, email, password } = body;
-
-    if (!email || !password) {
-      return NextResponse.json(
-        { error: "Email and password are required" },
-        { status: 400, headers }
-      );
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return NextResponse.json(
-        { error: "Invalid email format" },
-        { status: 400, headers }
-      );
-    }
-
-    const passwordValidation = validatePassword(password);
-    if (!passwordValidation.valid) {
-      await createAuditLog({
-        userId: "unknown",
-        action: AuditAction.REGISTER_FAILED,
-        metadata: { reason: "Password validation failed", errors: passwordValidation.errors },
-        ipAddress: ip,
-      });
-      return NextResponse.json(
-        { error: "Password does not meet requirements", details: passwordValidation.errors },
-        { status: 400, headers }
-      );
-    }
-
-    const existingUser = await prisma.user.findUnique({
-      where: { email },
-    });
-
-    // Always return success to prevent user enumeration
-    // If user exists, we don't create a new account but still send verification email
-    if (existingUser) {
-      await createAuditLog({
-        userId: existingUser.id,
-        action: AuditAction.REGISTER_FAILED,
-        metadata: { reason: "Email already exists" },
-        ipAddress: ip,
-      });
-      
-      // Still send verification email in case user forgot they registered
-      const verificationToken = await generateVerificationToken(email);
-      await sendVerificationEmail(email, verificationToken.token);
-      
-      return NextResponse.json(
-        { message: "If an account exists for this email, a verification email has been sent." },
-        { status: 200, headers }
-      );
-    }
-
     const hashedPassword = await bcrypt.hash(password, 12);
-
-    const user = await prisma.user.create({
-      data: {
-        name: name || null,
-        email: email.toLowerCase(),
-        password: hashedPassword,
-        emailVerified: null,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        createdAt: true,
-      },
-    });
-
-    const verificationToken = await generateVerificationToken(email);
-    await sendVerificationEmail(email, verificationToken.token);
-
-    await createAuditLog({
-      userId: user.id,
-      action: AuditAction.REGISTER_SUCCESS,
-      metadata: {},
-      ipAddress: ip,
-    });
-
-    return NextResponse.json(
-      { message: "Account created successfully. Please check your email to verify your account.", user },
-      { status: 201, headers }
-    );
+    const user = await prisma.user.create({ data: { email, name, password: hashedPassword }, select: { id: true } });
+    await createAuditLog({ userId: user.id, action: AuditAction.REGISTER_SUCCESS, ipAddress: ip });
+    try {
+      const { token } = await generateVerificationToken(email);
+      await sendVerificationEmail(email, token);
+    } catch {
+      console.error("[Registration] Verification delivery failed");
+    }
   } catch (error) {
-    console.error("Registration error:", error);
-    await createAuditLog({
-      userId: "unknown",
-      action: AuditAction.REGISTER_FAILED,
-      metadata: { reason: "Server error", error: String(error) },
-      ipAddress: ip,
-    });
-    return NextResponse.json(
-      { error: "Failed to create account. Please try again." },
-      { status: 500, headers }
-    );
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) {
+      return NextResponse.json({ error: "Registration unavailable." }, { status: 503, headers });
+    }
   }
+  return NextResponse.json({ message: registrationMessage }, { status: 200, headers });
 }

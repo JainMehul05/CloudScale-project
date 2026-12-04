@@ -48,7 +48,7 @@ export function useScrollReveal<T extends HTMLElement = HTMLDivElement>(options:
   
   const isInView = useInView(ref, {
     amount,
-    margin: margin as any,
+    margin: typeof margin === "string" ? margin as NonNullable<Parameters<typeof useInView>[1]>["margin"] : undefined,
     once: once || false,
   });
   

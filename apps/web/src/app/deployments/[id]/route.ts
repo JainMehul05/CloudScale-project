@@ -16,7 +16,13 @@ async function proxyRequest(deployment: Deployment, request: NextRequest) {
     return NextResponse.json({ error: "Deployment has no live URL" }, { status: 404 });
   }
 
-  const targetUrl = deployment.liveUrl;
+  const localUrl = new URL(deployment.liveUrl);
+  if (localUrl.hostname === `${deployment.id}.localhost` || localUrl.hostname === "localhost") {
+    localUrl.hostname = process.env.CLOUDSCALE_WORKLOAD_PROXY_HOST || "127.0.0.1";
+  }
+  const targetUrl = process.env.CLOUDSCALE_WORKLOAD_NETWORK && deployment.containerName
+    ? `http://${deployment.containerName}:${deployment.containerPort || 3000}`
+    : localUrl.origin;
   const path = request.nextUrl.pathname.replace(`/deployments/${deployment.id}`, "") || "/";
   const search = request.nextUrl.search;
 
@@ -25,6 +31,8 @@ async function proxyRequest(deployment: Deployment, request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.delete("host");
   headers.delete("connection");
+  headers.delete("cookie");
+  headers.delete("authorization");
   headers.set("x-forwarded-host", request.headers.get("host") || "");
   headers.set("x-forwarded-proto", "http");
 
@@ -39,6 +47,11 @@ async function proxyRequest(deployment: Deployment, request: NextRequest) {
     const responseHeaders = new Headers(response.headers);
     responseHeaders.delete("connection");
     responseHeaders.delete("transfer-encoding");
+    responseHeaders.delete("set-cookie");
+    // Fetch decodes the workload body before we stream it to the browser.
+    responseHeaders.delete("content-encoding");
+    responseHeaders.delete("content-length");
+    responseHeaders.append("content-security-policy", "sandbox allow-scripts");
 
     return new NextResponse(response.body, {
       status: response.status,
@@ -71,7 +84,7 @@ export async function GET(
       return NextResponse.json({ error: "Deployment not found or access denied" }, { status: 404 });
     }
 
-    if (deployment.status !== "RUNNING") {
+    if (deployment.status !== "RUNNING" || deployment.retirementReason) {
       return NextResponse.json(
         { error: "Deployment is not running", status: deployment.status },
         { status: 400 }

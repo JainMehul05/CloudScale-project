@@ -82,7 +82,8 @@ export function ActivityFeed({ limit = 10, showHeader = true }: ActivityFeedProp
   }, [offset, limit]);
 
   useEffect(() => {
-    fetchActivities(true);
+    const initialFetch = setTimeout(() => fetchActivities(true), 0);
+    return () => clearTimeout(initialFetch);
   }, [fetchActivities]);
 
   const loadMore = () => {

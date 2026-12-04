@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
@@ -170,7 +170,6 @@ function formatDuration(start?: string | null, end?: string | null): string {
 
 export default function DeploymentsPage() {
   const [deployments, setDeployments] = useState<DeploymentData[]>([]);
-  const [filteredDeployments, setFilteredDeployments] = useState<DeploymentData[]>([]);
   const [stats, setStats] = useState<StatsData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isStatsLoading, setIsStatsLoading] = useState(true);
@@ -194,7 +193,7 @@ export default function DeploymentsPage() {
 
     try {
       if (mountedRef.current) setIsLoading(true);
-      const res = await fetch("/api/projects", {
+      const res = await fetch("/api/deployments", {
         cache: "no-store",
         signal: controller.signal,
       });
@@ -205,34 +204,7 @@ export default function DeploymentsPage() {
         }
         throw new Error("Failed to fetch deployments");
       }
-      const projectsData = await res.json();
-
-      const allDeployments: DeploymentData[] = [];
-      for (const project of projectsData) {
-        if (project.deployments) {
-          for (const deployment of project.deployments) {
-            allDeployments.push({
-              id: deployment.id,
-              projectId: project.id,
-              projectName: project.name,
-              status: deployment.status,
-              createdAt: deployment.createdAt,
-              startedAt: null,
-              completedAt: deployment.status === "RUNNING" ? deployment.createdAt : null,
-              failedAt: null,
-              liveUrl: deployment.liveUrl,
-              deploymentUrl: deployment.deploymentUrl,
-              containerId: deployment.containerId,
-              containerName: deployment.containerName,
-              containerPort: project.port,
-              imageName: deployment.imageName,
-              logs: deployment.logs,
-            });
-          }
-        }
-      }
-
-      allDeployments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const allDeployments: DeploymentData[] = await res.json();
       if (mountedRef.current && !controller.signal.aborted) {
         setDeployments(allDeployments);
       }
@@ -266,7 +238,7 @@ export default function DeploymentsPage() {
           totalDeployments: data.totalDeployments || 0,
           successfulDeployments: data.successfulDeployments || 0,
           failedDeployments: data.failedDeployments || 0,
-          runningDeployments: data.activeProjects || 0,
+          runningDeployments: data.runningDeployments || 0,
           successRate: data.successRate || 0,
         });
       }
@@ -300,7 +272,7 @@ export default function DeploymentsPage() {
     };
   }, [fetchDeployments, fetchStats]);
 
-  useEffect(() => {
+  const filteredDeployments = useMemo(() => {
     let result = [...deployments];
 
     if (searchQuery) {
@@ -324,7 +296,7 @@ export default function DeploymentsPage() {
       return 0;
     });
 
-    setFilteredDeployments(result);
+    return result;
   }, [deployments, searchQuery, statusFilter, sortBy, sortOrder]);
 
   const handleSort = (field: "createdAt" | "status" | "projectName") => {

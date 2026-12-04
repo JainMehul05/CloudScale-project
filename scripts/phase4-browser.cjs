@@ -1,0 +1,322 @@
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { setTimeout: pause } = require('node:timers/promises');
+
+async function waitFor(check, label, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    let value;
+    try {
+      value = await check();
+    } catch (error) {
+      if (!/Execution context was destroyed|Cannot find context with specified id/.test(error.message)) throw error;
+    }
+    if (value) return value;
+    await pause(250);
+  }
+  throw new Error('Timed out waiting for ' + label);
+}
+
+async function main() {
+  const smoke = process.argv[2] === '--smoke';
+  const [exe, base, run, repository, branch, bundled, projectId, suite] = process.argv.slice(2);
+  const target = smoke ? null : new URL(base);
+  if (target) {
+    assert.equal(target.hostname, '127.0.0.1');
+    assert.match(run, /^cloudscale-phase4-[a-f0-9]{12}$/);
+  }
+  const resolvedExe = await fs.realpath(smoke ? base : exe);
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'cloudscale-browser-'));
+  const origin = 'http://localhost:3000';
+  const args = ['--headless=new', '--disable-extensions', '--no-first-run', '--enable-logging=stderr',
+    '--disable-breakpad', '--disable-crash-reporter',
+    '--remote-debugging-port=0', '--user-data-dir=' + profile,
+    ...(target ? ['--host-resolver-rules=MAP localhost:3000 127.0.0.1:' + target.port] : []),
+    'about:blank'];
+  const launchedAt = Date.now();
+  const browser = spawn(resolvedExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const startupOutput = { stdout: '', stderr: '' };
+  let ready = false;
+  for (const stream of ['stdout', 'stderr']) {
+    browser[stream].on('data', chunk => {
+      if (!ready) startupOutput[stream] = (startupOutput[stream] + chunk).slice(-4096);
+    });
+  }
+  const closed = new Promise(resolve => browser.once('close', resolve));
+  let launchError;
+  browser.on('error', error => { launchError = error; });
+  let socket;
+  let testError;
+  try {
+    const page = await waitFor(async () => {
+      if (launchError) throw launchError;
+      if (browser.exitCode !== null || browser.signalCode !== null) throw new Error('Test browser exited before startup');
+      const port = (await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      })).split('\n')[0].trim();
+      if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) return;
+      try {
+        const response = await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(1000) });
+        if (response.ok) return (await response.json()).find(item => item.type === 'page' && item.url === 'about:blank');
+      } catch {
+        // DevTools can publish its port before the page endpoint is ready.
+      }
+    }, 'browser startup');
+    socket = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('DevTools WebSocket handshake timed out')), 5000);
+      socket.onopen = () => { clearTimeout(timer); resolve(); };
+      socket.onerror = () => { clearTimeout(timer); reject(new Error('DevTools WebSocket handshake failed')); };
+    });
+    ready = true;
+    let sequence = 0;
+    const pending = new Map();
+    socket.onmessage = event => {
+      const message = JSON.parse(event.data);
+      if (message.method === 'Page.javascriptDialogOpening') {
+        void command('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+      }
+      if (message.method === 'Network.requestWillBeSent' && message.params.type === 'Document') {
+        const { request, redirectResponse } = message.params;
+        console.log('Browser navigation', new URL(request.url).pathname,
+          redirectResponse ? 'redirect ' + redirectResponse.status : '');
+      }
+      if (message.method === 'Network.loadingFailed' && message.params.type === 'Document')
+        console.log('Navigation error', message.params.errorText);
+      if (message.method === 'Runtime.exceptionThrown' ||
+          (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error'))
+        console.log('Browser reported', message.method);
+      const handler = pending.get(message.id);
+      if (handler) { pending.delete(message.id); handler(message); }
+    };
+    const command = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = ++sequence;
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error('Timeout: ' + method)); }, 10000);
+      pending.set(id, msg => {
+        clearTimeout(timer);
+        if (msg.error) reject(new Error(msg.error.message));
+        else resolve(msg.result);
+      });
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    const evaluate = async expression => {
+      const result = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (result.exceptionDetails) {
+        const { text, exception } = result.exceptionDetails;
+        throw new Error('Browser evaluation failed: ' + (exception?.description?.split('\n')[0] || text));
+      }
+      return result.result.value;
+    };
+    const navigate = async pathname => {
+      const result = await command('Page.navigate', { url: origin + pathname });
+      if (result.errorText) throw new Error('Navigation failed: ' + result.errorText);
+    };
+    await command('Page.enable');
+    if (smoke) {
+      const result = await command('Page.navigate', { url: 'data:text/html,<title>CloudScale browser startup</title>' });
+      if (result.errorText) throw new Error(result.errorText);
+      await waitFor(() => evaluate("document.title === 'CloudScale browser startup'"), 'startup smoke navigation');
+      console.log('PASS browser startup and navigation');
+      return;
+    }
+    await command('Network.enable');
+    await command('Runtime.enable');
+    await command('Network.setCacheDisabled', { cacheDisabled: true });
+    const cookieNames = async () => (await command('Network.getCookies', { urls: [origin] })).cookies.map(c => c.name);
+    const status = pathname => evaluate(`fetch(${JSON.stringify(pathname)}, {cache:'no-store'}).then(r=>r.status)`);
+    const projectAPI = '/api/projects';
+    const denied = async (route, api) => {
+      await navigate(route + '?phase4=' + Date.now());
+      try {
+        await waitFor(() => evaluate("location.pathname === '/auth/signin' && !!document.querySelector('#password')"), 'protected navigation to sign-in');
+      } catch (error) {
+        console.log('Final path', await evaluate('location.pathname'), 'protected API', await status(api), 'cookies', await cookieNames());
+        throw error;
+      }
+      const code = await status(api);
+      console.log('Final path', await evaluate('location.pathname'), 'protected API', code);
+      assert.equal(code, 401);
+      const hasSessionUser = await evaluate("fetch('/api/auth/session', {cache:'no-store'}).then(async r=>{if(!r.ok) throw Error('Session lookup failed'); return Boolean((await r.json())?.user)})");
+      assert.equal(hasSessionUser, false, 'NextAuth still reports a signed-in user');
+    };
+    const login = async () => {
+      const credentials = suite === 'Phase5Browser'
+        ? [['email', 'phase5-owner@example.test'], ['password', 'Phase5!DisposableFixture']]
+        : [['email', 'owner@example.test'], ['password', 'Phase4!Disposable123']];
+      for (const [id, value] of credentials) {
+        await evaluate('document.getElementById(' + JSON.stringify(id) + ').focus()');
+        await command('Input.insertText', { text: value });
+      }
+      await evaluate("document.querySelector('button[type=submit]').click()");
+      await waitFor(() => evaluate("location.pathname === '/dashboard'"), 'authenticated dashboard');
+    };
+    await denied('/dashboard/projects/' + projectId, projectAPI + '/' + projectId);
+    await navigate('/auth/signin');
+    await waitFor(() => evaluate("location.pathname === '/auth/signin' && !!document.querySelector('#password') && !location.search"), 'sign-in without callback');
+    await login();
+    const button = label => `[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)} && !b.disabled)`;
+    const click = async label => {
+      await waitFor(() => evaluate('Boolean(' + button(label) + ')'), label + ' button');
+      await evaluate(button(label) + '.click()');
+    };
+    if (suite === 'Phase5Browser') {
+      const api = `${projectAPI}/${projectId}/github`;
+      await navigate(`/dashboard/projects/${projectId}/settings`);
+      await click('GitHub');
+      await waitFor(() => evaluate("[...document.querySelectorAll('select option')].some(option => option.value === '101')"), 'installation discovery');
+      await evaluate(`(() => {
+        const installation = [...document.querySelectorAll('select')].find(select =>
+          [...select.options].some(option => option.value === '101'));
+        installation.value = "101";
+        installation.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor(() => evaluate("Boolean(document.querySelector('select option[value=\"202\"]'))"), 'repository discovery');
+      await evaluate(`(() => {
+        const repository = document.querySelector('select:has(option[value="202"])');
+        repository.value = "202";
+        repository.dispatchEvent(new Event('change', { bubbles: true }));
+        [...document.querySelectorAll('label')].find(label => label.textContent.includes('Deploy pushes automatically')).querySelector('input').click();
+        [...document.querySelectorAll('label')].find(label => label.textContent.includes('Preview same-repository')).querySelector('input').click();
+      })()`);
+      await click('Save GitHub settings');
+      await waitFor(() => evaluate("document.body.innerText.includes('GitHub settings saved.')"), 'GitHub settings persisted');
+      const connection = await evaluate(`fetch(${JSON.stringify(api)}).then(r => r.json()).then(data => data.connection)`);
+      assert.equal(connection.repositoryId, '202');
+      assert.equal(connection.productionBranch, 'main');
+      assert.equal(connection.autoDeploy, true);
+      assert.equal(connection.previews, true);
+      await click('Disconnect GitHub');
+      await waitFor(() => evaluate("document.body.innerText.includes('GitHub repository disconnected.')"), 'GitHub disconnect');
+      assert.equal(await evaluate(`fetch(${JSON.stringify(api)}).then(r => r.json()).then(data => data.connection)`), null);
+      console.log('PASS Chromium GitHub installation selection, repository settings and disconnect');
+      return;
+    }
+    await navigate('/dashboard/projects');
+    await waitFor(() => evaluate(`location.pathname === '/dashboard/projects' &&
+      document.readyState === 'complete' && document.body?.innerText.includes(${JSON.stringify(run)})`), 'fixture project');
+    const project = await waitFor(() => evaluate(`fetch('/api/projects', {cache:'no-store'}).then(async response => {
+      if (!response.ok) return null;
+      const rows = await response.json();
+      return rows.find(candidate => candidate.name === ${JSON.stringify(run)}) || null;
+    })`), 'authenticated fixture project data');
+    assert.ok(project?.id);
+    const privateAPI = projectAPI + '/' + project.id;
+    assert.equal(await status(privateAPI), 200, 'signed-in owner can retrieve the project');
+    console.log('Before cookie removal', await evaluate('location.pathname'), await cookieNames());
+    // Leave the authenticated document before clearing cookies. Dashboard requests
+    // can refresh the session cookie while the document remains active.
+    await command('Page.navigate', { url: 'about:blank' });
+    await waitFor(() => evaluate("location.href === 'about:blank'"), 'authenticated document unloading');
+    await command('Network.clearBrowserCookies');
+    const remaining = await cookieNames();
+    console.log('After cookie removal', remaining);
+    assert.deepEqual(remaining, []);
+    await navigate('/auth/signin');
+    await waitFor(() => evaluate("location.pathname === '/auth/signin'"), 'public sign-in page');
+    const afterClear = await status(privateAPI);
+    console.log('After cookie removal, protected project API returned', afterClear);
+    assert.equal(afterClear, 401, 'protected project API after cookie removal');
+    await denied('/dashboard/projects/' + project.id, privateAPI);
+    console.log('PASS Chromium guest redirect, sign-in, project listing and session removal');
+    await navigate('/auth/signin');
+    await waitFor(() => evaluate("!!document.querySelector('#password') && !location.search"), 'sign-in form');
+    await login();
+    const fill = async (id, value) => {
+      await evaluate(`document.getElementById(${JSON.stringify(id)}).select()`);
+      await command('Input.insertText', { text: value });
+    };
+    const logout = async () => {
+      await navigate('/dashboard/settings');
+      await click('Sign Out');
+      await waitFor(() => evaluate("location.pathname === '/'"), 'sign-out completion');
+      await denied('/dashboard/projects/' + project.id, privateAPI);
+      console.log('PASS browser sign-out');
+    };
+    if (suite === 'BrowserAuth') return await logout();
+    await navigate('/dashboard/projects/new');
+    const projectSubmit = "document.querySelector('#repository')?.form?.querySelector('button[type=submit]')";
+    await waitFor(() => evaluate(`${projectSubmit} && !${projectSubmit}.disabled`), 'interactive new project form');
+    await fill('repository', new URL(repository).pathname.replace(/^\/|\/$/g, ''));
+    await fill('name', 'x'.repeat(81));
+    await fill('branch', branch);
+    await evaluate(`${projectSubmit}.click()`);
+    await waitFor(() => evaluate("document.body.innerText.includes('Enter a valid project name')"), 'server validation error');
+    await fill('name', run + '-ui');
+    await evaluate(`${projectSubmit}.click()`);
+    await waitFor(() => evaluate("/^\\/dashboard\\/projects\\/[a-f0-9-]{36}$/.test(location.pathname)"), 'created project');
+    const read = path => evaluate(`fetch(${JSON.stringify(path)}, {cache:'no-store'}).then(r=>r.json())`);
+    const created = await read('/api/projects/' + await evaluate("location.pathname.split('/').pop()"));
+    assert.equal(created.name, run + '-ui');
+    let id = created.deployments[0].id;
+    const detail = () => '/dashboard/deployments/' + id;
+    const deploymentAPI = () => '/api/deployments/' + id + '/status';
+    const running = async () => {
+      await waitFor(async () => {
+        const result = await read(deploymentAPI());
+        assert.notEqual(result.status, 'FAILED', 'browser-created deployment failed');
+        return result.status === 'RUNNING' && await evaluate("document.body.innerText.includes('RUNNING') && Boolean(" + button('Stop') + ')');
+      }, 'running deployment and visible Stop control', 420000);
+    };
+    await navigate(detail());
+    await running();
+    await waitFor(() => evaluate("document.body.innerText.includes('Validating repository URL')"), 'persisted deployment logs');
+    if (bundled.toLowerCase() === 'true') {
+      const live = new URL((await read(deploymentAPI())).liveUrl);
+      assert.equal(live.hostname, id + '.localhost');
+      await command('Page.navigate', { url: live.origin });
+      await waitFor(() => evaluate(`location.origin === ${JSON.stringify(live.origin)} && document.body?.innerText.includes('CloudScale Phase 4 fixture')`), 'workload response document');
+      const received = await evaluate("fetch('/?phase4-check=proxy', {cache:'no-store'}).then(r=>r.json())");
+      assert.deepEqual(received, { receivedCookie: false, receivedAuthorization: false });
+      const reachable = await evaluate(`fetch(${JSON.stringify(origin + '/api/health')}, {mode:'no-cors',cache:'no-store'}).then(r=>r.type)`);
+      assert.equal(reachable, 'opaque', 'platform reachable from fixture origin');
+      const readable = await evaluate(`fetch(${JSON.stringify(origin + privateAPI)}, {credentials:'include'}).then(()=>true,()=>false)`);
+      assert.equal(readable, false, 'workload could read platform response');
+      await navigate(detail());
+      await running();
+    }
+    await click('Stop');
+    await waitFor(async () => (await read(deploymentAPI())).status === 'STOPPED' && await evaluate("document.body.innerText.includes('STOPPED') && Boolean(" + button('Start') + ')'), 'stopped deployment');
+    for (const action of ['Start', 'Restart']) {
+      const old = detail();
+      await click(action);
+      await waitFor(() => evaluate(`location.pathname.startsWith('/dashboard/deployments/') && location.pathname !== ${JSON.stringify(old)}`), action + ' replacement');
+      id = await evaluate("location.pathname.split('/').pop()");
+      await running();
+    }
+    await click('Delete');
+    await waitFor(async () => await evaluate("location.pathname === '/dashboard'") && await status(deploymentAPI()) === 404, 'deleted deployment');
+    await logout();
+    console.log('PASS browser deployment controls and API validation');
+  } catch (error) {
+    testError = error;
+    if (!ready) {
+      for (const stream of ['stdout', 'stderr']) {
+        startupOutput[stream] = startupOutput[stream].replace(/(?:https?|wss?):\/\/\S+/gi, '[URL]').replace(/^.*(?:cookie|credential|authorization|token|password).*$/gim, '[redacted]');
+      }
+      console.error('Browser startup diagnostics', JSON.stringify({
+        executable: resolvedExe, args, pid: browser.pid, exitCode: browser.exitCode,
+        signal: browser.signalCode, profile, elapsedMs: Date.now() - launchedAt, ...startupOutput,
+      }));
+    }
+    throw error;
+  } finally {
+    socket?.close();
+    browser.kill();
+    await closed;
+    try {
+      const location = await fs.realpath(profile);
+      const tempRoot = await fs.realpath(os.tmpdir());
+      assert.equal(path.dirname(location), tempRoot);
+      assert.match(path.basename(location), /^cloudscale-browser-[a-zA-Z0-9]+$/);
+      await fs.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+    } catch (error) {
+      if (!testError) throw error;
+      console.error('Browser profile cleanup incomplete:', profile, error.code || error.name);
+    }
+  }
+}
+main().catch(error => { console.error(error.message); process.exitCode = 1; });

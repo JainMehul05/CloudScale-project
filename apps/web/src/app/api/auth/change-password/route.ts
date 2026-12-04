@@ -1,0 +1,32 @@
+import { NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import bcrypt from "bcryptjs";
+import { validatePassword } from "@/lib/password";
+import { AuditAction, createAuditLog } from "@/lib/audit";
+
+export async function POST(request: Request) {
+  const session = await auth();
+  const id = session?.user?.id;
+  if (!id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await request.json().catch(() => null);
+  const current = body?.currentPassword;
+  const next = body?.newPassword;
+  if (typeof current !== "string" || typeof next !== "string" || Buffer.byteLength(next) > 72 ||
+      !validatePassword(next).valid) {
+    return NextResponse.json({ error: "Enter your current password and a valid new password." }, { status: 400 });
+  }
+  const user = await prisma.user.findUnique({ where: { id }, select: { password: true } });
+  if (!user?.password || !await bcrypt.compare(current, user.password)) {
+    return NextResponse.json({ error: "Current password is incorrect." }, { status: 403 });
+  }
+  const password = await bcrypt.hash(next, 12);
+  const changed = await prisma.user.updateMany({
+    where: { id, password: user.password },
+    data: { password, sessionVersion: { increment: 1 } },
+  });
+  if (!changed.count) return NextResponse.json({ error: "Password changed concurrently. Sign in again." }, { status: 409 });
+  await createAuditLog({ userId: id, action: AuditAction.PASSWORD_CHANGED });
+  return NextResponse.json({ success: true });
+}
