@@ -215,8 +215,8 @@ export default function ProjectSettingsPage() {
       <div className="max-w-3xl mx-auto space-y-8">
         {/* Header */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 20 }}
+          animate={{ y: 0 }}
           transition={{ duration: 0.4 }}
           className="flex items-center gap-4"
         >
@@ -238,8 +238,8 @@ export default function ProjectSettingsPage() {
 
         {/* Tabs */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 20 }}
+          animate={{ y: 0 }}
           transition={{ duration: 0.4, delay: 0.1 }}
           className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
         >
@@ -253,7 +253,7 @@ export default function ProjectSettingsPage() {
                     "flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors",
                     "relative",
                     activeTab === tab.id
-                      ? "text-white border-[#00E5FF]"
+                      ? "text-white border-[#ff9d78]"
                       : "text-zinc-400 hover:text-white hover:border-white/10"
                   )}
                 >
@@ -270,8 +270,8 @@ export default function ProjectSettingsPage() {
             <AnimatePresence mode="popLayout">
               {activeTab === "general" && (
                 <motion.form
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
+                  initial={{ y: 20 }}
+                  animate={{ y: 0 }}
                   exit={{ opacity: 0, y: -20 }}
                   onSubmit={handleUpdate}
                   className="space-y-6"
@@ -318,8 +318,8 @@ export default function ProjectSettingsPage() {
         {activeTab === "github" && <GitHubProjectSettings key={projectId} projectId={projectId} />}
         {activeTab === "danger" && (
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ y: 20 }}
+            animate={{ y: 0 }}
             className={cn(componentStyles.card.base, "border-red-500/20", "p-6")}
           >
             <div className="flex items-center gap-3 mb-4">

@@ -12,7 +12,6 @@ import { useReducedMotion } from "@/hooks/useMousePosition";
 
 interface DeploymentLogViewerProps {
   deploymentId: string;
-  onClose: () => void;
   initialLogs?: string;
 }
 
@@ -25,7 +24,6 @@ interface LogLine {
 
 export function DeploymentLogViewer({
   deploymentId,
-  onClose,
   initialLogs,
 }: DeploymentLogViewerProps) {
   const [logs, setLogs] = useState<LogLine[]>([]);
@@ -225,9 +223,8 @@ export function DeploymentLogViewer({
   const motionProps = reducedMotion
     ? { initial: false, animate: undefined, exit: undefined }
     : {
-        initial: { opacity: 0, scale: 0.95, y: 20 },
-        animate: { opacity: 1, scale: 1, y: 0 },
-        exit: { opacity: 0, scale: 0.95, y: 20 },
+        initial: { y: 8 },
+        animate: { y: 0 },
       };
 
   return (
@@ -238,22 +235,22 @@ export function DeploymentLogViewer({
         componentStyles.card.hover,
         componentStyles.card.elevated,
         "flex flex-col overflow-hidden",
-        isExpanded ? "fixed inset-4 z-50 max-w-none h-[calc(100vh-2rem)]" : "h-[600px] w-full max-w-4xl"
+        isExpanded ? "fixed inset-4 z-50 h-[calc(100dvh-2rem)] max-w-none" : "h-[500px] w-full"
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-white/10 bg-white/[0.02]">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-white/[0.02] p-4">
+        <div className="flex min-w-0 items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500/20 to-violet-500/20 flex items-center justify-center border border-white/10">
             <TerminalSquare className="w-5 h-5 text-blue-400" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="font-semibold text-white">Deployment Logs</h3>
-            <p className="text-xs text-zinc-500 font-mono">{deploymentId}</p>
+            <p className="wrap-anywhere font-mono text-xs text-zinc-500">{deploymentId}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Connection Status */}
           <span className={cn("flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-full", statusConfig.color, statusConfig.bg)}>
             {statusConfig.icon}
@@ -264,7 +261,7 @@ export function DeploymentLogViewer({
           <select
             value={filterLevel}
             onChange={(e) => setFilterLevel(e.target.value as typeof filterLevel)}
-            className="bg-[#030303] border border-white/10 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 appearance-none"
+            className="rounded-lg border border-border bg-[#171613] px-2 py-1 text-xs text-white"
             aria-label="Filter logs"
           >
             <option value="all">All</option>
@@ -307,9 +304,6 @@ export function DeploymentLogViewer({
           <button onClick={() => setIsExpanded(!isExpanded)} className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-colors" aria-label={isExpanded ? "Minimize" : "Maximize"}>
             {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-colors" aria-label="Close logs">
-            <XCircle className="w-4 h-4" />
-          </button>
         </div>
       </div>
 
@@ -323,7 +317,7 @@ export function DeploymentLogViewer({
             <XCircle className="w-4 h-4" />
             {error}
           </span>
-          <button onClick={() => setError(null)} className="p-1 hover:bg-white/10 rounded">
+          <button onClick={() => setError(null)} className="p-1 hover:bg-white/10 rounded" aria-label="Dismiss log error">
             <X className="w-4 h-4" />
           </button>
         </motion.div>
@@ -332,7 +326,10 @@ export function DeploymentLogViewer({
       {/* Log Container */}
       <div
         ref={logContainerRef}
-        className="flex-1 overflow-y-auto p-4 bg-[#030303]"
+        role="region"
+        aria-label="Deployment log output"
+        tabIndex={0}
+        className="flex-1 overflow-y-auto p-4 bg-[#171613]"
         style={{ fontFamily: "'JetBrains Mono', 'Fira Code', 'Monaco', monospace" }}
         onScroll={(e) => {
           const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
@@ -351,17 +348,13 @@ export function DeploymentLogViewer({
             >
               <Loader2 className="w-8 h-8 animate-spin mb-3 text-zinc-500" />
               <p className="text-sm">Waiting for logs...</p>
-              <p className="text-xs text-zinc-700 mt-1">Logs will appear here once the deployment starts</p>
+              <p className="text-xs text-zinc-400 mt-1">Logs will appear here once the deployment starts</p>
             </motion.div>
           ) : (
             <div className="font-mono text-[12px] leading-relaxed">
               {filteredLogs.map((log) => (
-                <motion.div
+                <div
                   key={log.id}
-                  initial={reducedMotion ? undefined : { opacity: 0, x: -10 }}
-                  animate={reducedMotion ? undefined : { opacity: 1, x: 0 }}
-                  exit={reducedMotion ? undefined : { opacity: 0, x: 10 }}
-                  transition={reducedMotion ? undefined : { duration: 0.15 }}
                   className={cn(
                     "px-2 py-0.5 border-l-2 transition-colors",
                     "hover:bg-white/[0.02]",
@@ -379,16 +372,16 @@ export function DeploymentLogViewer({
                     )}
                     <span 
                       className={cn(
-                        "whitespace-pre-wrap break-words",
+                        "min-w-0 whitespace-pre-wrap wrap-anywhere",
                         log.type === "error" ? "text-red-300" :
                         log.type === "stderr" ? "text-amber-300" :
                         "text-zinc-200"
                       )}
                     >
-                      {log.content || <span className="text-zinc-800">�</span>}
+                      {log.content || <span className="text-zinc-400">�</span>}
                     </span>
                   </span>
-                </motion.div>
+                </div>
               ))}
             </div>
           )}

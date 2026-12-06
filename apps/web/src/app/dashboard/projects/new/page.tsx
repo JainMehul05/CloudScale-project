@@ -5,22 +5,13 @@ export const dynamic = "force-dynamic";
 import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { motion } from "framer-motion";
-import { Loader2, Plus, ArrowLeft, GitBranch, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Loader2, Plus, ArrowLeft, GitBranch, AlertCircle } from "lucide-react";
 import { DashboardLayout } from "@/components/cloudscale/DashboardLayout";
 import { Button } from "@/components/ui/button";
 import { cn, componentStyles } from "@/lib/design-system";
 import { useToast } from "@/components/cloudscale/ToastProvider";
 
 const subscribeToHydration = () => () => {};
-
-function SectionEyebrow({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-[#00E5FF]/30 bg-[#00E5FF]/10 px-3 py-1 text-xs font-medium uppercase tracking-widest text-[#00E5FF]">
-      {children}
-    </span>
-  );
-}
 
 export default function NewProjectPage() {
   const router = useRouter();
@@ -97,43 +88,15 @@ export default function NewProjectPage() {
       title="New Project"
       description="Deploy a new application from your GitHub repository."
     >
-      <div className="max-w-2xl mx-auto space-y-8">
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="flex items-center gap-4"
-        >
-          <Link
-            href="/dashboard/projects"
-            className={cn(
-              "p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 transition-colors",
-              "flex items-center justify-center"
-            )}
-            aria-label="Back to projects"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
+      <div className="mx-auto max-w-2xl space-y-4">
+        <Link href="/dashboard/projects" className="inline-flex min-h-11 items-center gap-2 text-sm text-zinc-300 hover:text-primary">
+          <ArrowLeft className="size-4" aria-hidden="true" /> Back to projects
+        </Link>
+        <section aria-labelledby="project-source" className={cn(componentStyles.card.base, componentStyles.card.elevated, "space-y-6 p-4 sm:p-6")}>
           <div>
-            <SectionEyebrow>
-              <span className="h-2 w-2 rounded-full bg-[#00FF9C] animate-pulse-glow" />
-              Initialize
-            </SectionEyebrow>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">Create New Project</h1>
-            <p className="mt-1 text-zinc-400">
-              Connect a GitHub repository and CloudScale will handle the rest
-            </p>
+            <h2 id="project-source" className="text-2xl font-bold tracking-tight">Repository and build</h2>
+            <p className="mt-1 text-sm text-zinc-400">Choose the source and branch for your first deployment.</p>
           </div>
-        </motion.div>
-
-        {/* Form */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.1 }}
-          className={cn(componentStyles.card.base, componentStyles.card.elevated, "p-6 space-y-6")}
-        >
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Repository */}
             <div>
@@ -147,6 +110,8 @@ export default function NewProjectPage() {
                   type="text"
                   placeholder="owner/repository"
                   value={formData.repository}
+                  aria-invalid={Boolean(errors.repository)}
+                  aria-describedby={errors.repository ? "repository-hint repository-error" : "repository-hint"}
                   onChange={(e) => {
                     setFormData({ ...formData, repository: e.target.value });
                     if (errors.repository) setErrors({ ...errors, repository: "" });
@@ -159,12 +124,12 @@ export default function NewProjectPage() {
                 />
               </div>
               {errors.repository && (
-                <p className="mt-1.5 flex items-center gap-1.5 text-sm text-red-400">
-                  <AlertCircle className="w-3.5 h-3.5" />
+                <p id="repository-error" role="alert" className="mt-1.5 flex items-center gap-1.5 text-sm text-red-400">
+                  <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
                   {errors.repository}
                 </p>
               )}
-              <p className="mt-1.5 text-xs text-zinc-500">
+              <p id="repository-hint" className="mt-1.5 text-xs text-zinc-500">
                 Format: <code className="font-mono bg-white/5 px-1.5 py-0.5 rounded">owner/repo-name</code>
               </p>
             </div>
@@ -179,6 +144,8 @@ export default function NewProjectPage() {
                 type="text"
                 placeholder="my-awesome-app"
                 value={formData.name}
+                aria-invalid={Boolean(errors.name)}
+                aria-describedby={errors.name ? "project-name-hint project-name-error" : "project-name-hint"}
                 onChange={(e) => {
                   setFormData({ ...formData, name: e.target.value });
                   if (errors.name) setErrors({ ...errors, name: "" });
@@ -189,12 +156,12 @@ export default function NewProjectPage() {
                 )}
               />
               {errors.name && (
-                <p className="mt-1.5 flex items-center gap-1.5 text-sm text-red-400">
-                  <AlertCircle className="w-3.5 h-3.5" />
+                <p id="project-name-error" role="alert" className="mt-1.5 flex items-center gap-1.5 text-sm text-red-400">
+                  <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
                   {errors.name}
                 </p>
               )}
-              <p className="mt-1.5 text-xs text-zinc-500">
+              <p id="project-name-hint" className="mt-1.5 text-xs text-zinc-500">
                 Used for project identification and deployment URLs
               </p>
             </div>
@@ -209,6 +176,8 @@ export default function NewProjectPage() {
                   id="branch"
                   type="text"
                   value={formData.branch}
+                  aria-invalid={Boolean(errors.branch)}
+                  aria-describedby={errors.branch ? "branch-error" : undefined}
                   onChange={(e) => {
                     setFormData({ ...formData, branch: e.target.value });
                     if (errors.branch) setErrors({ ...errors, branch: "" });
@@ -219,8 +188,8 @@ export default function NewProjectPage() {
                   )}
                 />
                 {errors.branch && (
-                  <p className="mt-1.5 flex items-center gap-1.5 text-sm text-red-400">
-                    <AlertCircle className="w-3.5 h-3.5" />
+                  <p id="branch-error" role="alert" className="mt-1.5 flex items-center gap-1.5 text-sm text-red-400">
+                    <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
                     {errors.branch}
                   </p>
                 )}
@@ -234,7 +203,7 @@ export default function NewProjectPage() {
                   id="framework"
                   value={formData.framework}
                   onChange={(e) => setFormData({ ...formData, framework: e.target.value })}
-                  className={cn(componentStyles.input.base, "appearance-none")}
+                  className={componentStyles.input.base}
                 >
                   <option value="Next.js">Next.js</option>
                   <option value="Node.js">Node.js</option>
@@ -245,29 +214,10 @@ export default function NewProjectPage() {
               </div>
             </div>
 
-            {/* Info */}
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="p-4 bg-gradient-to-r from-blue-500/10 to-cyan-500/10 border border-blue-500/20 rounded-xl"
-            >
-              <div className="flex items-start gap-3">
-                <CheckCircle2 className="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5" />
-                <div className="text-sm text-zinc-300 space-y-1">
-                  <p className="font-medium text-white">What happens next?</p>
-                  <ul className="list-disc list-inside space-y-1 text-zinc-400">
-                    <li>Repository validated and cloned</li>
-                    <li>Framework auto-detected (or use selected)</li>
-                    <li>Docker image built with optimized layers</li>
-                    <li>Container deployed with health checks</li>
-                    <li>Live URL provided on success</li>
-                  </ul>
-                </div>
-              </div>
-            </motion.div>
-
             {/* Actions */}
-            <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+              <p className="text-sm text-zinc-400">Creating the project queues its first Docker build.</p>
+              <div className="ml-auto flex flex-wrap items-center gap-3">
               <Link
                 href="/dashboard/projects"
                 className={cn(
@@ -296,9 +246,10 @@ export default function NewProjectPage() {
                   </>
                 )}
               </Button>
+              </div>
             </div>
           </form>
-        </motion.div>
+        </section>
       </div>
     </DashboardLayout>
   );

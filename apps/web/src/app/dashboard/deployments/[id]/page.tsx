@@ -133,20 +133,13 @@ function ActionButton({ children, onClick, variant = "ghost", icon, disabled, cl
   disabled?: boolean;
   className?: string;
 }) {
-  const baseStyles = "flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed";
-  
-  const variants = {
-    ghost: "text-zinc-400 hover:text-white hover:bg-white/5",
-    danger: "text-red-400 hover:text-red-300 hover:bg-red-500/10 border border-red-500/20",
-    default: "bg-gradient-to-b from-blue-500 to-cyan-600 hover:from-blue-400 hover:to-cyan-500 text-white shadow-[0_0_20px_-6px_rgba(59,130,246,0.4)]",
-  };
-
   return (
     <Button
       type="button"
+      variant={variant === "danger" ? "destructive" : variant}
       onClick={onClick}
       disabled={disabled}
-      className={cn(baseStyles, variants[variant], className)}
+      className={cn("min-h-10 gap-1.5 px-3", className)}
     >
       {icon && <span className="w-4 h-4">{icon}</span>}
       {children}
@@ -352,13 +345,13 @@ export default function DeploymentDetailPage() {
   return (
     <DashboardLayout
       title={`Deployment #${deployment.id.slice(0, 8)}`}
-      description={project ? `${project.name} &middot; ${project.githubRepo}` : "Monitor deployment progress and logs"}
+      description={project ? `${project.name} · ${project.githubRepo}` : "Monitor deployment progress and logs"}
     >
       <div className="space-y-6 max-w-7xl mx-auto">
         {/* Section 1: Deployment Header */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 12 }}
+          animate={{ y: 0 }}
           transition={{ duration: 0.4 }}
           className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
         >
@@ -397,7 +390,7 @@ export default function DeploymentDetailPage() {
                 </span>
               </div>
               
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {deployment.liveUrl && (
                   <ActionButton
                     variant="default"
@@ -468,8 +461,8 @@ export default function DeploymentDetailPage() {
           <div className="lg:col-span-2 space-y-6">
             {/* Section 2: Deployment Pipeline */}
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 20 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.4, delay: 0.1 }}
               className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
             >
@@ -490,12 +483,12 @@ export default function DeploymentDetailPage() {
 
             {/* Section 3: Live Log Viewer */}
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 12 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.4, delay: 0.2 }}
               className="relative"
             >
-              <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden h-[500px]")}>
+              <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}>
                 <div className="p-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500/20 to-violet-500/20 flex items-center justify-center border border-white/10">
@@ -510,17 +503,14 @@ export default function DeploymentDetailPage() {
                     Explore deployment logs
                   </Link>
                 </div>
-                <DeploymentLogViewer
-                  deploymentId={deployment.id}
-                  onClose={() => {}}
-                />
+                <DeploymentLogViewer deploymentId={deployment.id} />
               </div>
             </motion.div>
 
             {/* Section 4: Deployment Information */}
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 20 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.4, delay: 0.3 }}
               className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
             >
@@ -587,8 +577,8 @@ export default function DeploymentDetailPage() {
           {/* Right Column: Environment Variables */}
           <div className="space-y-6">
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 20 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.4, delay: 0.15 }}
               className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
             >

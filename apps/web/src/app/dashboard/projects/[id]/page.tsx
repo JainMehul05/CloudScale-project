@@ -286,8 +286,8 @@ export default function ProjectDetailPage({
         {/* Toast */}
         {toast && (
           <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ y: -20 }}
+            animate={{ y: 0 }}
             exit={{ opacity: 0, y: -20 }}
             className={cn(
               "fixed top-4 right-4 z-50 flex items-center justify-between px-4 py-3 rounded-xl border",
@@ -309,8 +309,8 @@ export default function ProjectDetailPage({
 
         {/* Section 1: Project Header */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 20 }}
+          animate={{ y: 0 }}
           transition={{ duration: 0.4 }}
           className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
         >
@@ -440,8 +440,8 @@ export default function ProjectDetailPage({
           <div className="lg:col-span-2 space-y-6">
             {/* Section 2: Project Overview Stats */}
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 20 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.4 }}
               className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
             >
@@ -458,8 +458,8 @@ export default function ProjectDetailPage({
             {/* Section 3: Latest Deployment with Timeline */}
             {latestDeployment && (
               <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ y: 20 }}
+                animate={{ y: 0 }}
                 transition={{ duration: 0.4, delay: 0.1 }}
                 className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
               >
@@ -488,8 +488,8 @@ export default function ProjectDetailPage({
 
             {/* Section 4: Deployment History */}
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 20 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.4, delay: 0.2 }}
             >
               <div className="flex items-center justify-between mb-4">
@@ -556,8 +556,8 @@ export default function ProjectDetailPage({
           <div className="space-y-6">
             {/* Environment Variables */}
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 20 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.4, delay: 0.15 }}
               className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
             >
@@ -568,8 +568,8 @@ export default function ProjectDetailPage({
 
             {/* Project Information */}
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 20 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.4, delay: 0.2 }}
               className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
             >
@@ -605,10 +605,10 @@ export default function ProjectDetailPage({
                     href={`${project.githubRepo}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-2 font-mono text-white hover:text-cyan-400 transition-colors"
+                    className="flex items-start gap-2 font-mono text-white hover:text-primary transition-colors"
                   >
-                    {project.githubRepo}
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span className="wrap-anywhere">{project.githubRepo || "Open source repository"}</span>
+                    <ExternalLink className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                   </a>
                 </div>
 

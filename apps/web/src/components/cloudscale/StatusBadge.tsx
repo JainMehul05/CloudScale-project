@@ -60,14 +60,15 @@ export function StatusBadge({
     <Badge
       variant="outline"
       className={cn(
-        "gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all duration-200",
-        `bg-[${styles.bg}] text-[${styles.text}] border-[${styles.border}]`,
+        "gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border",
         className
       )}
+      style={{ backgroundColor: styles.bg, color: styles.text, borderColor: styles.border }}
     >
       {showDot && (
         <span
-          className={cn("w-1.5 h-1.5 rounded-full shrink-0", `bg-[${styles.dot}]`)}
+          className="w-1.5 h-1.5 rounded-full shrink-0"
+          style={{ backgroundColor: styles.dot }}
           aria-hidden="true"
         />
       )}

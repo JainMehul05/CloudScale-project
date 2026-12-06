@@ -1,11 +1,10 @@
 "use client";
 
-import { ReactNode } from "react";
-import { DashboardSidebar } from "./DashboardSidebar";
-import { DashboardHeader } from "./DashboardHeader";
+import type { ReactNode } from "react";
+import { MotionConfig } from "framer-motion";
 import { CommandPalette } from "./CommandPalette";
-import { motion, MotionConfig } from "framer-motion";
-import { cn } from "@/lib/design-system";
+import { DashboardHeader } from "./DashboardHeader";
+import { DashboardSidebar } from "./DashboardSidebar";
 
 export interface DashboardLayoutProps {
   children: ReactNode;
@@ -16,78 +15,27 @@ export interface DashboardLayoutProps {
   onMenuClick?: () => void;
 }
 
-export function DashboardLayout({
-  children,
-  title,
-  description,
-  headerClassName,
-  sidebarClassName,
-  onMenuClick,
-}: DashboardLayoutProps) {
+export function DashboardLayout({ children, title, description, headerClassName, sidebarClassName, onMenuClick }: DashboardLayoutProps) {
   return (
     <MotionConfig reducedMotion="user">
-      <CommandPalette />
-      <div className="min-h-screen bg-[#050505]">
-        {/* Animated Grid Background */}
-        <div
-          aria-hidden
-          className="pointer-events-none fixed inset-0 -z-10 bg-grid opacity-30"
-          style={{ maskImage: "radial-gradient(ellipse 80% 80% at 50% 0%, black, transparent)" }}
-        />
+      <div className="workspace-shell">
+        <a className="skip-link" href="#workspace-content">Skip to workspace content</a>
         <DashboardSidebar className={sidebarClassName} />
-        <div className="lg:pl-[240px] flex flex-col min-h-screen">
-          <DashboardHeader
-            title={title}
-            description={description}
-            className={cn("pl-16 md:pl-16 lg:pl-8", headerClassName)}
-            onMenuClick={onMenuClick}
-          />
-          <main className="flex-1 pt-4 pb-6">
-            <div className="max-w-[1400px] mx-auto w-full px-4 md:px-6 lg:px-8">
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4 }}
-              >
-                {children}
-              </motion.div>
-            </div>
-          </main>
+        <div className="workspace-body">
+          <DashboardHeader title={title} description={description} className={headerClassName} onMenuClick={onMenuClick} />
+          <main className="workspace-main" id="workspace-content"><div><div>{children}</div></div></main>
         </div>
+        <CommandPalette />
       </div>
     </MotionConfig>
   );
 }
 
-export function DashboardLayoutWithoutSidebar({
-  children,
-  title,
-  description,
-  headerClassName,
-}: {
-  children: ReactNode;
-  title: string;
-  description?: string;
-  headerClassName?: string;
-}) {
+export function DashboardLayoutWithoutSidebar({ children, title, description, headerClassName }: Pick<DashboardLayoutProps, "children" | "title" | "description" | "headerClassName">) {
   return (
-    <div className="min-h-screen bg-[#050505]">
-      <div
-        aria-hidden
-        className="pointer-events-none fixed inset-0 -z-10 bg-grid opacity-30"
-        style={{ maskImage: "radial-gradient(ellipse 80% 80% at 50% 0%, black, transparent)" }}
-      />
+    <div className="workspace-shell workspace-shell-simple">
       <DashboardHeader title={title} description={description} className={headerClassName} />
-      <main className="flex-1 p-4 md:p-5 lg:p-6">
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="max-w-7xl mx-auto w-full"
-        >
-          {children}
-        </motion.div>
-      </main>
+      <main className="workspace-main"><div><div>{children}</div></div></main>
     </div>
   );
 }

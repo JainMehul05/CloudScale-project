@@ -138,8 +138,8 @@ export function ActivityFeed({ limit = 10, showHeader = true }: ActivityFeedProp
         {activities.map((activity, index) => (
           <motion.div
             key={activity.id}
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
+            initial={{ x: -20 }}
+            animate={{ x: 0 }}
             transition={{ duration: 0.3, delay: index * 0.05 }}
             className="p-4 flex items-start gap-3 hover:bg-white/[0.02] transition-colors"
           >

@@ -166,6 +166,75 @@ async function main() {
     if (['Phase7', 'Phase7Browser'].includes(suite)) {
       const evidence = process.env.CLOUDSCALE_PHASE7_EVIDENCE || 'D:/CloudScale-workspace/test-artifacts/phase7';
       await fs.mkdir(evidence, { recursive: true });
+      if (process.env.CLOUDSCALE_REDESIGN_EVIDENCE) {
+        const output = process.env.CLOUDSCALE_REDESIGN_EVIDENCE;
+        const axePath = process.env.CLOUDSCALE_REDESIGN_AXE;
+        const axe = axePath ? await fs.readFile(axePath, 'utf8') : '';
+        const deployment = await evaluate(`fetch('/api/deployments').then(r=>r.json()).then(rows=>rows.find(x=>x.projectId===${JSON.stringify(projectId)})?.id)`);
+        assert.match(deployment, /^[a-f0-9-]{36}$/);
+        const screens = [
+          ['/dashboard', 'dashboard'], ['/dashboard/projects', 'projects'], ['/dashboard/projects/new', 'new-project'],
+          ['/dashboard/projects/' + projectId, 'project-detail'], ['/dashboard/projects/' + projectId + '/settings', 'project-settings'],
+          ['/dashboard/deployments', 'deployments'], ['/dashboard/deployments/' + deployment, 'deployment-detail'],
+          ['/dashboard/settings', 'account-settings'], ['/dashboard/monitoring', 'monitoring'], ['/dashboard/logs', 'logs'],
+        ];
+        const checks = [];
+        const scanAccessibility = () => evaluate("window.axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}}).then(r=>r.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>({target:n.target,reason:n.failureSummary}))})))");
+        await fs.mkdir(output, { recursive: true });
+        await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+        for (const [route, name] of screens) {
+          await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false });
+          await navigate(route);
+          await waitFor(() => evaluate(`location.pathname === ${JSON.stringify(route)} && Boolean(document.querySelector('main')) && Boolean(document.querySelector('header h1')) && ![...document.querySelectorAll('main [aria-busy=true],main [role=status]')].some(x=>x.textContent.trim().startsWith('Loading'))`), name + ' rendered');
+          if (axe) await evaluate(`(function(){${axe}\n})()`);
+          if (name === 'dashboard') {
+            await waitFor(() => evaluate("document.querySelector('.workspace-overview-metrics')?.getAttribute('aria-busy') === 'false'"), 'hydrated overview');
+            await click('New Project');
+            await waitFor(() => evaluate("Boolean(document.querySelector('[role=dialog] #overview-repository'))"), 'accessible quick project dialog');
+            await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+            await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+            await waitFor(() => evaluate("!document.querySelector('[role=dialog] #overview-repository')"), 'Escape closes project dialog');
+            await evaluate("document.querySelector('button[aria-label=Search]').click()");
+            await waitFor(() => evaluate("document.activeElement?.getAttribute('aria-label') === 'Command search'"), 'header opens and focuses command search');
+            await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+            await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+            await waitFor(() => evaluate("document.getElementById(document.activeElement.getAttribute('aria-activedescendant'))?.querySelector('strong')?.textContent === 'Projects'"), 'one arrow press advances one result');
+            await command('Input.insertText', { text: 'logs' });
+            await waitFor(() => evaluate("document.querySelector('[role=option][aria-selected=true] strong')?.textContent === 'Logs Explorer'"), 'command search filters to Logs Explorer');
+            const searchShot = await command('Page.captureScreenshot', { format: 'png' });
+            await fs.writeFile(path.join(output, 'workspace-command-search.png'), Buffer.from(searchShot.data, 'base64'));
+            if (axe) await fs.writeFile(path.join(output, 'workspace-command-axe.json'), JSON.stringify(await scanAccessibility(), null, 2));
+            await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+            await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+            await waitFor(() => evaluate("!document.querySelector('input[aria-label=\"Command search\"]')"), 'Escape closes command search');
+            await waitFor(() => evaluate("document.activeElement?.getAttribute('aria-label') === 'Search'"), 'command dismissal returns focus to Search');
+            await waitFor(() => evaluate(`Boolean(document.querySelector('.workspace-ledger a[href="/dashboard/deployments/${deployment}"]')) && Boolean(document.querySelector('.workspace-ledger a[href="/dashboard/logs?deploymentId=${deployment}"]'))`), 'release ledger opens the seeded deployment and its logs');
+          }
+          await pause(650);
+          const viewports = [];
+          for (const width of [1440, 390]) {
+            await command('Emulation.setDeviceMetricsOverride', { width, height: 960, deviceScaleFactor: 1, mobile: false });
+            await waitFor(() => evaluate(`innerWidth===${width} && document.documentElement.scrollWidth<=innerWidth+1`), `${name} fits ${width}px`);
+            if (name === 'deployment-detail') {
+              await waitFor(() => evaluate(`(() => {
+                const button = [...document.querySelectorAll('main button')].find(item => item.textContent.trim() === 'Delete');
+                if (!button) return false;
+                const { x, y, width, height } = button.getBoundingClientRect();
+                return button.contains(document.elementFromPoint(x + width - 4, y + height / 2));
+              })()`), `deployment Delete control is visible at ${width}px`);
+            }
+            const shot = await command('Page.captureScreenshot', { format: 'png' });
+            await fs.writeFile(path.join(output, `workspace-${name}-${width}.png`), Buffer.from(shot.data, 'base64'));
+            const violations = axe && await scanAccessibility();
+            viewports.push(axe ? { width, violations } : { width });
+          }
+          checks.push({ name, route, viewports });
+        }
+        await fs.writeFile(path.join(output, 'workspace-qa.json'), JSON.stringify(checks, null, 2));
+        await command('Emulation.setEmulatedMedia', { features: [] });
+        await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
+        console.log('PASS CloudScale account, project, deployment and monitoring screens at desktop and mobile widths');
+      }
       await navigate('/dashboard/monitoring');
       await waitFor(() => evaluate("location.pathname === '/dashboard/monitoring' && document.body.innerText.includes('Recent deployments')"), 'tenant monitoring overview');
       assert.equal(await status('/api/monitoring?range=1h'), 200);

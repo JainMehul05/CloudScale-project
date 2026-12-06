@@ -271,8 +271,8 @@ export function EnvironmentVariableManager({
       <AnimatePresence>
         {toast && (
           <motion.div
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
+            initial={{ x: 20 }}
+            animate={{ x: 0 }}
             exit={{ opacity: 0, x: -20 }}
             className={cn(
               "px-4 py-3 border-b border-white/10 flex items-center justify-between",
@@ -293,8 +293,8 @@ export function EnvironmentVariableManager({
       <div className="divide-y divide-white/5">
         {filteredEnvVars.length === 0 && !showAddForm && (
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ y: 10 }}
+            animate={{ y: 0 }}
             className="p-8 text-center text-zinc-500"
           >
             <div className="w-16 h-16 mx-auto mb-4 rounded-xl bg-white/[0.03] flex items-center justify-center border border-white/5">
@@ -318,8 +318,8 @@ export function EnvironmentVariableManager({
           {filteredEnvVars.map((envVar) => (
             <motion.div
               key={envVar.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 10 }}
+              animate={{ y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               className="p-4 flex items-center justify-between gap-4 hover:bg-white/[0.02] transition-colors"
             >
@@ -356,7 +356,7 @@ export function EnvironmentVariableManager({
                         onChange={(e) => setEditValue(e.target.value)}
                         placeholder="Enter new value"
                         className={cn(
-                          "w-full bg-[#030303] border rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-600",
+                          "w-full bg-[#171613] border rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-600",
                           "focus:outline-none focus:ring-2 focus:ring-blue-500/50 pr-10"
                         )}
                         autoFocus
@@ -443,7 +443,7 @@ export function EnvironmentVariableManager({
                     onChange={(e) => setNewKey(e.target.value)}
                     placeholder="DATABASE_URL"
                     className={cn(
-                      "w-full bg-[#030303] border rounded-lg pl-9 pr-4 py-2.5 text-sm text-white placeholder-zinc-600",
+                      "w-full bg-[#171613] border rounded-lg pl-9 pr-4 py-2.5 text-sm text-white placeholder-zinc-600",
                       "focus:outline-none focus:ring-2 focus:ring-blue-500/50",
                       errors.key ? "border-red-500" : "border-white/10"
                     )}
@@ -462,7 +462,7 @@ export function EnvironmentVariableManager({
                     onChange={(e) => setNewValue(e.target.value)}
                     placeholder="Enter secret value"
                     className={cn(
-                      "w-full bg-[#030303] border rounded-lg px-3 py-2.5 text-sm text-white placeholder-zinc-600",
+                      "w-full bg-[#171613] border rounded-lg px-3 py-2.5 text-sm text-white placeholder-zinc-600",
                       "focus:outline-none focus:ring-2 focus:ring-blue-500/50 pr-12",
                       errors.value ? "border-red-500" : "border-white/10"
                     )}

@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, FormEvent } from "react";
-import { motion } from "framer-motion";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import { signOut } from "next-auth/react";
 import {
   User,
@@ -20,12 +20,11 @@ import {
   Eye,
   EyeOff,
   GitBranch,
-  ArrowLeft,
   RotateCcw,
   X,
   Activity,
 } from "lucide-react";
-import { CloudScaleLogo } from "@/components/ui/CloudScaleLogo";
+import { DashboardLayout } from "@/components/cloudscale/DashboardLayout";
 import { cn, componentStyles } from "@/lib/design-system";
 
 type Tab = "account" | "security" | "notifications" | "appearance" | "danger";
@@ -189,110 +188,21 @@ export default function SettingsPage() {
   ];
 
   if (isLoading) {
-    return (
-      <div className="flex h-screen w-full bg-[#030303] text-zinc-300">
-        <div className="flex-1 flex items-center justify-center">
-          <Loader2 className="w-8 h-8 animate-spin text-blue-400" />
-        </div>
-      </div>
-    );
+    return <DashboardLayout title="Settings" description="Manage your CloudScale account."><p className="settings-loading" role="status"><Loader2 size={22} className="animate-spin" aria-hidden="true" /> Loading account settings…</p></DashboardLayout>;
   }
 
+  const selected = tabs.find(tab => tab.id === activeTab);
+
   return (
-    <div className="flex h-screen w-full bg-[#030303] text-zinc-300 font-sans overflow-hidden">
-      <motion.aside
-        initial={{ opacity: 0, x: -20 }}
-        animate={{ opacity: 1, x: 0 }}
-        className="fixed inset-y-0 left-0 z-50 w-64 flex flex-col border-r border-white/10 bg-[#030303]/95 backdrop-blur-xl"
-      >
-        <div className="flex h-16 items-center px-6 border-b border-white/10">
-          <CloudScaleLogo size="md" showText textSize="lg" className="text-white" />
+    <DashboardLayout title="Settings" description="Manage your CloudScale account.">
+      <div className="workspace-settings">
+        <div className="workspace-settings-nav" role="group" aria-label="Settings sections">
+          {tabs.map((tab) => <button key={tab.id} type="button" aria-pressed={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}>{tab.icon}{tab.label}</button>)}
         </div>
-
-        <nav className="flex-1 overflow-y-auto py-6 px-3 space-y-1">
-          <p className="px-3 text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3">
-            Settings
-          </p>
-          {tabs.map((tab) => (
-            <motion.button
-              key={tab.id}
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(
-                "w-full flex items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors",
-                activeTab === tab.id
-                  ? "bg-white/[0.04] text-white border border-white/5"
-                  : "text-zinc-400 hover:bg-white/[0.02] hover:text-white"
-              )}
-            >
-              <span className="w-8 h-8 flex items-center justify-center rounded-lg bg-white/[0.03] border border-white/5 flex-shrink-0">
-                {tab.icon}
-              </span>
-              <span className="font-medium">{tab.label}</span>
-            </motion.button>
-          ))}
-        </nav>
-
-        <div className="p-4 border-t border-white/10">
-          <div className="flex items-center gap-3 rounded-xl bg-white/[0.02] p-3 border border-white/5">
-            <div className="h-8 w-8 rounded-full bg-gradient-to-tr from-violet-500 to-fuchsia-500 flex items-center justify-center text-xs text-white font-medium shadow-inner">
-              {user?.email ? user.email.charAt(0).toUpperCase() : "U"}
-            </div>
-            <div className="flex flex-col min-w-0">
-              <span className="text-sm font-medium text-white leading-tight truncate">{user?.email || "Loading..."}</span>
-              <span className="text-xs text-zinc-500">Free Tier</span>
-            </div>
-          </div>
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => signOut({ callbackUrl: "/" })}
-            className="mt-3 w-full flex items-center gap-2 text-sm font-medium text-zinc-400 hover:text-white transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
-            Sign Out
-          </motion.button>
+        <div className="workspace-settings-heading">
+          <div><h2>{selected?.label}</h2><p>{selected?.description}</p></div>
+          <button type="button" onClick={() => void signOut({ callbackUrl: "/" })}><LogOut size={16} aria-hidden="true" /> Sign Out</button>
         </div>
-      </motion.aside>
-
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative ml-64">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[300px] bg-blue-500/10 blur-[120px] rounded-full pointer-events-none" />
-
-        <header className="flex h-16 shrink-0 items-center justify-between px-8 border-b border-white/10 bg-[#030303]/80 backdrop-blur-md z-10">
-          <div className="flex items-center gap-4">
-            <Link href="/dashboard" className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors">
-              <ArrowLeft className="w-5 h-5" />
-              <span className="font-medium hidden sm:inline">Dashboard</span>
-            </Link>
-            <div className="w-px h-6 bg-white/10 mx-2" />
-            <span className="font-medium text-white">Settings</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-zinc-400">{user?.name || user?.email}</span>
-            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-violet-500 to-fuchsia-500 flex items-center justify-center text-xs text-white font-medium">
-              {user?.email?.charAt(0).toUpperCase() || "U"}
-            </div>
-          </div>
-        </header>
-
-        <main className="flex-1 overflow-y-auto p-8">
-          <div className="max-w-4xl mx-auto space-y-8">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="flex items-center justify-between"
-            >
-              <div>
-                <h1 className="text-3xl font-bold tracking-tight text-white">
-                  {tabs.find(t => t.id === activeTab)?.label}
-                </h1>
-                <p className="mt-1 text-zinc-400">
-                  {tabs.find(t => t.id === activeTab)?.description}
-                </p>
-              </div>
-            </motion.div>
-
             {toast && (
               <motion.div
                 initial={{ opacity: 0, y: -20 }}
@@ -310,7 +220,7 @@ export default function SettingsPage() {
                   {toast.type === "success" ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
                   {toast.message}
                 </span>
-                <button onClick={() => setToast(null)} className="ml-4 p-1 hover:bg-white/10 rounded">
+                <button type="button" aria-label="Dismiss message" onClick={() => setToast(null)} className="ml-4 p-1 hover:bg-white/10 rounded">
                   <X className="w-4 h-4" />
                 </button>
               </motion.div>
@@ -367,18 +277,14 @@ export default function SettingsPage() {
                 </div>
 
                 <div className={cn(componentStyles.card.base, componentStyles.card.hover, componentStyles.card.elevated, "p-6")}>
-                  <h2 className="text-lg font-semibold text-white mb-4">Connected Accounts</h2>
-                  <div className="flex items-center justify-between p-4 bg-white/[0.02] border border-white/10 rounded-xl">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-gray-600 to-gray-800 flex items-center justify-center">
-                        <GitBranch className="w-5 h-5 text-white" />
-                      </div>
-                      <div>
-                        <p className="font-medium text-white">GitHub</p>
-                        <p className="text-xs text-zinc-500">Connected for deployments</p>
-                      </div>
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <h2 className="text-lg font-semibold text-white">GitHub connections</h2>
+                      <p className="mt-1 text-sm text-zinc-400">Each project manages its own repository connection.</p>
                     </div>
-                    <span className="px-2 py-1 text-xs font-medium bg-emerald-500/20 text-emerald-400 rounded-full">Connected</span>
+                    <Link className={componentStyles.button.secondary} href="/dashboard/projects">
+                      <GitBranch className="size-4" aria-hidden="true" /> Manage projects
+                    </Link>
                   </div>
                 </div>
               </motion.div>
@@ -634,9 +540,7 @@ export default function SettingsPage() {
                 </div>
               </motion.div>
             )}
-          </div>
-        </main>
       </div>
-    </div>
+    </DashboardLayout>
   );
 }

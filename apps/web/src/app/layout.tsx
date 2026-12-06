@@ -3,13 +3,11 @@ import "./globals.css";
 
 
 export const metadata: Metadata = {
-  title: "CloudScale | Deploy Applications Automatically",
+  title: { default: "CloudScale | From source to service", template: "%s | CloudScale" },
   description:
-    "CloudScale is a cloud-native deployment platform that builds Docker containers, manages deployments, and provides AI-powered debugging.",
+    "Deploy GitHub repositories as Docker workloads on infrastructure you control. Monitor releases, stream logs, and manage your deployments in CloudScale.",
   icons: {
-    icon: "/favicon.ico",
-    shortcut: "/favicon-16x16.png",
-    apple: "/apple-touch-icon.png",
+    icon: "/favicon.svg",
   },
   manifest: "/site.webmanifest",
 };
@@ -22,7 +20,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="scroll-smooth">
       <body
-        className="bg-black font-sans text-white antialiased selection:bg-blue-500/30"
+        className="font-sans antialiased"
       >
         {children}
       </body>

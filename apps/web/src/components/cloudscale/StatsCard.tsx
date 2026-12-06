@@ -39,14 +39,14 @@ const variantIcons: Record<StatVariant, React.ReactNode> = {
 };
 
 const variantColors: Record<StatVariant, { bg: string; text: string; border: string; icon: string }> = {
-  projects: { bg: "rgba(139,92,246,0.12)", text: "#A78BFA", border: "rgba(139,92,246,0.25)", icon: "text-[#A78BFA]" },
-  deployments: { bg: "rgba(0,229,255,0.12)", text: "#00E5FF", border: "rgba(0,229,255,0.25)", icon: "text-[#00E5FF]" },
-  running: { bg: "rgba(0,255,156,0.12)", text: "#00FF9C", border: "rgba(0,255,156,0.25)", icon: "text-[#00FF9C]" },
-  failed: { bg: "rgba(255,51,102,0.12)", text: "#FF3366", border: "rgba(255,51,102,0.25)", icon: "text-[#FF3366]" },
+  projects: { bg: "rgba(206,151,120,0.12)", text: "#d8b798", border: "rgba(206,151,120,0.25)", icon: "text-[#d8b798]" },
+  deployments: { bg: "rgba(255,157,120,0.12)", text: "#ff9d78", border: "rgba(255,157,120,0.25)", icon: "text-[#ff9d78]" },
+  running: { bg: "rgba(165,220,174,0.12)", text: "#a5dcae", border: "rgba(165,220,174,0.25)", icon: "text-[#a5dcae]" },
+  failed: { bg: "rgba(255,163,151,0.12)", text: "#ffa397", border: "rgba(255,163,151,0.25)", icon: "text-[#ffa397]" },
   stopped: { bg: "rgba(107,114,128,0.12)", text: "#9CA3AF", border: "rgba(107,114,128,0.25)", icon: "text-zinc-400" },
-  total: { bg: "rgba(139,92,246,0.12)", text: "#A78BFA", border: "rgba(139,92,246,0.25)", icon: "text-[#A78BFA]" },
-  "success-rate": { bg: "rgba(0,255,156,0.12)", text: "#00FF9C", border: "rgba(0,255,156,0.25)", icon: "text-[#00FF9C]" },
-  "avg-duration": { bg: "rgba(255,207,50,0.12)", text: "#FFCF32", border: "rgba(255,207,50,0.25)", icon: "text-[#FFCF32]" },
+  total: { bg: "rgba(206,151,120,0.12)", text: "#d8b798", border: "rgba(206,151,120,0.25)", icon: "text-[#d8b798]" },
+  "success-rate": { bg: "rgba(165,220,174,0.12)", text: "#a5dcae", border: "rgba(165,220,174,0.25)", icon: "text-[#a5dcae]" },
+  "avg-duration": { bg: "rgba(237,195,134,0.12)", text: "#edc386", border: "rgba(237,195,134,0.25)", icon: "text-[#edc386]" },
 };
 
 const gapClasses = {
@@ -71,8 +71,8 @@ export function StatsCard({
 }: StatsCardProps) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ y: 20 }}
+      animate={{ y: 0 }}
       transition={{ duration: 0.5, staggerChildren: 0.08 }}
       className={cn(
         "grid",
@@ -103,14 +103,14 @@ function StatCard({ stat, variant: cardVariant = "default" }: StatCardProps) {
   const defaultIcon = variantIcons[statVariant];
 
   const trendIcon = trend === "up" ? (
-    <TrendingUp className="w-3.5 h-3.5 text-[#00FF9C]" />
+    <TrendingUp className="w-3.5 h-3.5 text-[#a5dcae]" />
   ) : trend === "down" ? (
-    <TrendingDown className="w-3.5 h-3.5 text-[#FF3366]" />
+    <TrendingDown className="w-3.5 h-3.5 text-[#ffa397]" />
   ) : (
     <Minus className="w-3.5 h-3.5 text-zinc-500" />
   );
 
-  const trendColor = trend === "up" ? "text-[#00FF9C]" : trend === "down" ? "text-[#FF3366]" : "text-zinc-500";
+  const trendColor = trend === "up" ? "text-[#a5dcae]" : trend === "down" ? "text-[#ffa397]" : "text-zinc-500";
 
   if (cardVariant === "compact") {
     return (
@@ -144,8 +144,8 @@ function StatCard({ stat, variant: cardVariant = "default" }: StatCardProps) {
         </div>
         {change && (
           <motion.div
-            initial={{ opacity: 0, x: 10 }}
-            animate={{ opacity: 1, x: 0 }}
+            initial={{ x: 10 }}
+            animate={{ x: 0 }}
             className={cn("flex items-center gap-1 text-xs font-medium", trendColor)}
           >
             {trendIcon}
@@ -169,7 +169,7 @@ function StatCard({ stat, variant: cardVariant = "default" }: StatCardProps) {
         )}
         role="listitem"
       >
-        <div className="absolute inset-0 bg-gradient-to-br from-[#00E5FF]/5 via-transparent to-[#8B5CF6]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-2xl" />
+        <div className="absolute inset-0 bg-gradient-to-br from-[#ff9d78]/5 via-transparent to-[#ce9778]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-2xl" />
         <div className="relative flex items-start justify-between gap-4 mb-4">
           <div className="flex items-center gap-3">
             <div
@@ -190,8 +190,8 @@ function StatCard({ stat, variant: cardVariant = "default" }: StatCardProps) {
               <p className="text-xs text-zinc-500 font-medium uppercase tracking-wider">{label}</p>
               {change && (
                 <motion.div
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
+                  initial={{ x: -10 }}
+                  animate={{ x: 0 }}
                   className={cn("flex items-center gap-1 mt-0.5 text-xs font-medium", trendColor)}
                 >
                   {trendIcon}
@@ -203,8 +203,8 @@ function StatCard({ stat, variant: cardVariant = "default" }: StatCardProps) {
           </div>
         </div>
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 20 }}
+          animate={{ y: 0 }}
           transition={{ delay: 0.1 }}
           className="text-3xl font-bold text-white tabular-nums relative z-10"
         >
@@ -226,10 +226,10 @@ function StatCard({ stat, variant: cardVariant = "default" }: StatCardProps) {
       )}
       role="listitem"
     >
-      <div className="absolute inset-0 bg-gradient-to-br from-[#00E5FF]/5 via-transparent to-[#8B5CF6]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-2xl" />
+      <div className="absolute inset-0 bg-gradient-to-br from-[#ff9d78]/5 via-transparent to-[#ce9778]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-2xl" />
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
+        initial={{ y: 20 }}
+        animate={{ y: 0 }}
         transition={{ duration: 0.4 }}
         className="relative z-10"
       >
@@ -253,8 +253,8 @@ function StatCard({ stat, variant: cardVariant = "default" }: StatCardProps) {
               <p className="text-xs text-zinc-500 font-medium uppercase tracking-wider">{label}</p>
               {change && (
                 <motion.div
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
+                  initial={{ x: -10 }}
+                  animate={{ x: 0 }}
                   className={cn("flex items-center gap-1 mt-0.5 text-xs font-medium", trendColor)}
                 >
                   {trendIcon}
@@ -266,8 +266,8 @@ function StatCard({ stat, variant: cardVariant = "default" }: StatCardProps) {
           </div>
         </div>
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 20 }}
+          animate={{ y: 0 }}
           transition={{ delay: 0.1 }}
           className="mt-4 text-2xl font-bold text-white tabular-nums"
         >

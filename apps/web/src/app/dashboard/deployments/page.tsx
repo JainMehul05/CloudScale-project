@@ -94,8 +94,8 @@ function EmptyState({ icon: Icon, title, description, actionLabel, onAction, var
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ y: 20 }}
+      animate={{ y: 0 }}
       className={cn(
         componentStyles.card.base,
         componentStyles.card.hover,
@@ -106,8 +106,8 @@ function EmptyState({ icon: Icon, title, description, actionLabel, onAction, var
       style={{ minHeight: variant === "centered" ? "240px" : "auto" }}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.8 }}
-        animate={{ opacity: 1, scale: 1 }}
+        initial={{ scale: 0.8 }}
+        animate={{ scale: 1 }}
         transition={{ type: "spring", stiffness: 200, delay: 0.1 }}
         className="w-10 h-10 mx-auto mb-2 rounded-xl flex items-center justify-center border border-white/10"
         style={{ background: "linear-gradient(135deg, rgba(59,130,246,0.15) 0%, rgba(6,182,212,0.1) 100%)" }}
@@ -115,16 +115,16 @@ function EmptyState({ icon: Icon, title, description, actionLabel, onAction, var
         <Icon className="w-5 h-5 text-blue-400" />
       </motion.div>
       <motion.h3
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
+        initial={{ y: 10 }}
+        animate={{ y: 0 }}
         transition={{ delay: 0.1 }}
         className="text-base font-medium text-white mb-1"
       >
         {title}
       </motion.h3>
       <motion.p
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
+        initial={{ y: 10 }}
+        animate={{ y: 0 }}
         transition={{ delay: 0.2 }}
         className="text-sm text-zinc-500 mb-3 max-w-sm mx-auto leading-relaxed"
       >
@@ -318,8 +318,8 @@ export default function DeploymentsPage() {
       <div className="space-y-6">
         {/* Stats */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 20 }}
+          animate={{ y: 0 }}
           transition={{ duration: 0.4 }}
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4"
         >
@@ -344,8 +344,8 @@ export default function DeploymentsPage() {
 
         {/* Filters & Search */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 20 }}
+          animate={{ y: 0 }}
           transition={{ duration: 0.4, delay: 0.1 }}
           className={cn(componentStyles.card.base, componentStyles.card.elevated, "p-4")}
         >
@@ -362,9 +362,10 @@ export default function DeploymentsPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
+                aria-label="Filter deployments by status"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-                className="bg-[#030303] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 appearance-none min-w-[140px]"
+                className="bg-[#171613] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 appearance-none min-w-[140px]"
               >
                 {statusOptions.map((status) => (
                   <option key={status} value={status}>
@@ -373,9 +374,10 @@ export default function DeploymentsPage() {
                 ))}
               </select>
               <select
+                aria-label="Sort deployments by"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="bg-[#030303] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 appearance-none min-w-[140px]"
+                className="bg-[#171613] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 appearance-none min-w-[140px]"
               >
                 <option value="createdAt">Created Date</option>
                 <option value="projectName">Project</option>
@@ -396,8 +398,8 @@ export default function DeploymentsPage() {
 
         {/* Deployments List */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 20 }}
+          animate={{ y: 0 }}
           transition={{ duration: 0.4, delay: 0.2 }}
         >
           <div className="flex items-center justify-between mb-4">

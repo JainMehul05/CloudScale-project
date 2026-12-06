@@ -9,18 +9,18 @@ import { DashboardLayout } from "./DashboardLayout";
 type Overview = Awaited<ReturnType<typeof monitoringOverview>>;
 type Logs = NonNullable<Awaited<ReturnType<typeof monitoringLogs>>>;
 const ranges: MonitoringWindow[] = ["15m", "1h", "6h", "24h"];
-const panel = "rounded-xl border border-white/10 bg-[#111418] p-4 sm:p-5";
+const panel = "rounded-xl border border-white/10 bg-[#23211c] p-4 sm:p-5";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-white/15 px-3 text-sm text-zinc-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40";
-const inputClass = "min-h-10 min-w-0 rounded-lg border border-white/15 bg-[#0a0d12] px-3 text-sm text-zinc-100 focus-visible:outline-2 focus-visible:outline-cyan-300";
+const inputClass = "min-h-10 min-w-0 rounded-lg border border-white/15 bg-[#171613] px-3 text-sm text-zinc-100 focus-visible:outline-2 focus-visible:outline-cyan-300";
 const dateTime = (value: string | Date) => new Date(value).toLocaleString();
 
 function Trend({ timeline }: { timeline: Overview["timeline"] }) {
   const max = Math.max(1, ...timeline.map((item) => item.succeeded + item.failed + item.other));
   return (
-    <div aria-label="Deployments by time and outcome" className="mt-4">
+    <div role="group" aria-label="Deployments by time and outcome" className="mt-4">
       <div className="flex h-36 items-end gap-1.5 border-b border-white/15 px-1 sm:gap-3">
         {timeline.map((item) => (
-          <div key={item.from} className="flex min-w-0 flex-1 flex-col justify-end" tabIndex={0}
+          <div key={item.from} role="img" className="flex min-w-0 flex-1 flex-col justify-end" tabIndex={0}
             aria-label={`${dateTime(item.from)}, ${item.succeeded} succeeded, ${item.failed} failed, ${item.other} other`}
             title={`${dateTime(item.from)} · ${item.succeeded} succeeded · ${item.failed} failed · ${item.other} other`}>
             <div className="rounded-t-sm bg-zinc-500" style={{ height: 130 * item.other / max }} />
@@ -191,12 +191,12 @@ export function MonitoringConsole({ view = "overview", deploymentId }: { view?: 
                 <summary className="min-w-0 cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-cyan-300">
                   <span className={line.level === "error" ? "mr-2 text-rose-300" : "mr-2 text-cyan-200"}>{line.level.toUpperCase()}</span>
                   <time className="mr-2 text-xs text-zinc-400">{dateTime(line.timestamp)}</time>
-                  <span className="break-all font-mono">{line.message.slice(0, 180)}{line.message.length > 180 ? "…" : ""}</span>
+                  <span className="wrap-anywhere font-mono">{line.message.slice(0, 180)}{line.message.length > 180 ? "…" : ""}</span>
                 </summary>
                 <div className="mt-3 space-y-2 rounded-md bg-black/35 p-3 text-xs">
                   <p className="break-words text-zinc-300">{line.projectName} · {line.stage}</p>
-                  <pre className="whitespace-pre-wrap break-all text-zinc-100">{line.message}</pre>
-                  {line.traceId && <p className="break-all font-mono text-cyan-200">Trace {line.traceId}</p>}
+                  <pre className="whitespace-pre-wrap wrap-anywhere text-zinc-100">{line.message}</pre>
+                  {line.traceId && <p className="wrap-anywhere font-mono text-cyan-200">Trace {line.traceId}</p>}
                   <button type="button" className={button} onClick={() => {
                     if (!navigator.clipboard) { setCopyStatus("Clipboard unavailable."); return; }
                     void navigator.clipboard.writeText(line.message).then(() => setCopyStatus("Log copied."), () => setCopyStatus("Clipboard unavailable."));

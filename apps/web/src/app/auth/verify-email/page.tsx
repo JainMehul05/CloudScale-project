@@ -1,12 +1,7 @@
 import { Suspense } from "react";
+import { AccountLayout } from "@/components/ui/AccountLayout";
 import VerifyEmailContent from "./VerifyEmailContent";
 
 export default function VerifyEmailPage() {
-  return (
-    <div className="relative min-h-screen flex items-center justify-center bg-[#050505] px-4 overflow-hidden">
-      <Suspense fallback={<div className="relative w-full max-w-md" />}>
-        <VerifyEmailContent />
-      </Suspense>
-    </div>
-  );
+  return <AccountLayout title="Verify your email" description="Confirm your address to finish setting up your account."><Suspense fallback={<p role="status">Verifying email…</p>}><VerifyEmailContent /></Suspense></AccountLayout>;
 }

@@ -80,8 +80,8 @@ export function ProjectCard({
     return (
       <div className={cn(baseStyles, "p-4 flex items-center justify-between gap-4")}>
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#00E5FF]/20 to-[#8B5CF6]/20 border border-white/10 flex items-center justify-center shrink-0">
-            <GitBranch className="w-5 h-5 text-[#00E5FF]" />
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#ff9d78]/20 to-[#ce9778]/20 border border-white/10 flex items-center justify-center shrink-0">
+            <GitBranch className="w-5 h-5 text-[#ff9d78]" />
           </div>
           <div className="min-w-0">
             <p className="font-medium text-white truncate">{project.name}</p>
@@ -103,29 +103,24 @@ export function ProjectCard({
   }
 
   return (
-    <Card className={baseStyles}>
+    <Card className={baseStyles} role="listitem">
       <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#00E5FF]/20 to-[#8B5CF6]/20 border border-white/10 flex items-center justify-center shrink-0">
-              <GitBranch className="w-6 h-6 text-[#00E5FF]" />
-            </div>
-            <div className="min-w-0">
-              <CardTitle className="text-lg truncate">{project.name}</CardTitle>
-              <CardDescription className="flex items-center gap-2 text-xs">
-                <GitBranch className="w-3 h-3" />
-                <span className="truncate max-w-[300px]">
-                  {repoInfo ? `${repoInfo.owner}/${repoInfo.repo}` : project.githubRepo}
-                </span>
-                <span className="text-zinc-600">•</span>
-                <span className="font-mono text-zinc-400">branch: {project.branch}</span>
-                <span className="text-zinc-600">•</span>
-                <span className="font-mono text-zinc-400">port: {project.port}</span>
-              </CardDescription>
-            </div>
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
+          <div className="flex size-11 items-center justify-center rounded-lg border border-white/10 bg-[#463023]">
+            <GitBranch className="size-5 text-primary" aria-hidden="true" />
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <StatusBadge status={deploymentStatus} />
+          <div className="min-w-0">
+            <CardTitle className="wrap-anywhere text-lg">{project.name}</CardTitle>
+            <CardDescription className="mt-1 grid gap-1 text-xs">
+              <span className="truncate" title={project.githubRepo}>
+                {repoInfo ? `${repoInfo.owner}/${repoInfo.repo}` : project.githubRepo}
+              </span>
+              <span className="flex flex-wrap items-center gap-x-2 font-mono text-zinc-400">
+                <span className="wrap-anywhere">{project.branch}</span>
+                {project.port > 0 && <span>Port {project.port}</span>}
+              </span>
+            </CardDescription>
+            <div className="mt-2"><StatusBadge status={deploymentStatus} /></div>
           </div>
         </div>
       </CardHeader>
@@ -153,7 +148,7 @@ export function ProjectCard({
                   variant="ghost"
                   size="icon-sm"
                   onClick={() => window.open(latestDeployment.liveUrl!, "_blank")}
-                  className="text-zinc-400 hover:text-[#00E5FF]"
+                  className="text-zinc-400 hover:text-[#ff9d78]"
                   aria-label="Open live URL"
                 >
                   <Globe className="w-4 h-4" />
@@ -164,7 +159,7 @@ export function ProjectCard({
                   variant="ghost"
                   size="icon-sm"
                   onClick={() => onViewDeployment(latestDeployment.id)}
-                  className="text-zinc-400 hover:text-[#00E5FF]"
+                  className="text-zinc-400 hover:text-[#ff9d78]"
                   aria-label="View deployment details"
                 >
                   <Settings className="w-4 h-4" />
@@ -226,7 +221,7 @@ export function ProjectCard({
             variant="ghost"
             size="icon-sm"
             onClick={() => onDelete?.(project.id)}
-            className="text-zinc-400 hover:text-[#FF3366]"
+            className="text-zinc-400 hover:text-[#ffa397]"
             aria-label="Delete project"
           >
             <Trash2 className="w-4 h-4" />

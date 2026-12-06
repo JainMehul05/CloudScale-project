@@ -5,24 +5,20 @@ export const dynamic = "force-dynamic";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   Plus,
   Loader2,
   Server,
   ArrowRight,
-  Square,
-  Terminal,
-  ExternalLink,
-  CheckCircle2,
 } from "lucide-react";
 import { DashboardLayout } from "@/components/cloudscale/DashboardLayout";
-import { StatsCard, createStatData } from "@/components/cloudscale/StatsCard";
 import { ProjectCard } from "@/components/cloudscale/ProjectCard";
-import { DeploymentCard } from "@/components/cloudscale/DeploymentCard";
+import { DeploymentLedger, type DeploymentRecord } from "@/components/cloudscale/DeploymentLedger";
 import { DeploymentStatus } from "@/components/cloudscale/StatusBadge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ActivityFeed } from "@/components/cloudscale/ActivityFeed";
 import { useToast } from "@/components/cloudscale/ToastProvider";
 import { cn, componentStyles } from "@/lib/design-system";
@@ -42,24 +38,6 @@ interface ProjectData {
     deploymentUrl?: string | null;
   } | null;
   deploymentCount?: number;
-}
-
-interface DeploymentData {
-  id: string;
-  projectId: string;
-  projectName: string;
-  status: DeploymentStatus;
-  createdAt: string;
-  startedAt?: string | null;
-  completedAt?: string | null;
-  failedAt?: string | null;
-  liveUrl?: string | null;
-  deploymentUrl?: string | null;
-  containerId?: string | null;
-  containerName?: string | null;
-  containerPort?: number | null;
-  imageName?: string | null;
-  logs?: string | null;
 }
 
 interface StatsData {
@@ -86,34 +64,6 @@ function ProjectSkeleton() {
   );
 }
 
-function DeploymentSkeleton() {
-  return (
-    <div className={cn(componentStyles.card.base, componentStyles.card.hover, componentStyles.card.elevated, "p-5 space-y-4")}>
-      <div className="flex items-center gap-3">
-        <Skeleton className="h-10 w-10 rounded-xl" />
-        <div className="flex-1">
-          <Skeleton className="h-5 w-1/3 rounded" />
-          <Skeleton className="h-4 w-1/4 rounded" />
-        </div>
-        <Skeleton className="h-6 w-24 rounded-full" />
-      </div>
-      <div className="grid grid-cols-2 gap-3 pt-2">
-        <Skeleton className="h-16 w-full rounded-xl" />
-        <Skeleton className="h-16 w-full rounded-xl" />
-      </div>
-    </div>
-  );
-}
-
-function StatsSkeleton() {
-  return (
-    <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "p-5")}>
-      <Skeleton className="h-4 w-1/4 rounded mb-2" />
-      <Skeleton className="h-8 w-1/3 rounded" />
-    </div>
-  );
-}
-
 function EmptyState({ icon: Icon, title, description, actionLabel, onAction, variant = "default" }: {
   icon: React.ComponentType<{ className?: string }>;
   title: string;
@@ -124,8 +74,8 @@ function EmptyState({ icon: Icon, title, description, actionLabel, onAction, var
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ y: 20 }}
+      animate={{ y: 0 }}
       className={cn(
         componentStyles.card.base,
         componentStyles.card.hover,
@@ -136,8 +86,8 @@ function EmptyState({ icon: Icon, title, description, actionLabel, onAction, var
       style={{ minHeight: variant === "centered" ? "240px" : "auto" }}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.8 }}
-        animate={{ opacity: 1, scale: 1 }}
+        initial={{ scale: 0.8 }}
+        animate={{ scale: 1 }}
         transition={{ type: "spring", stiffness: 200, delay: 0.1 }}
         className="w-10 h-10 mx-auto mb-2 rounded-xl flex items-center justify-center border border-white/10"
         style={{ background: "linear-gradient(135deg, rgba(59,130,246,0.15) 0%, rgba(6,182,212,0.1) 100%)" }}
@@ -145,16 +95,16 @@ function EmptyState({ icon: Icon, title, description, actionLabel, onAction, var
         <Icon className="w-5 h-5 text-blue-400" />
       </motion.div>
       <motion.h3
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
+        initial={{ y: 10 }}
+        animate={{ y: 0 }}
         transition={{ delay: 0.1 }}
         className="text-base font-medium text-white mb-1"
       >
         {title}
       </motion.h3>
       <motion.p
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
+        initial={{ y: 10 }}
+        animate={{ y: 0 }}
         transition={{ delay: 0.2 }}
         className="text-sm text-zinc-500 mb-3 max-w-sm mx-auto leading-relaxed"
       >
@@ -175,7 +125,8 @@ function EmptyState({ icon: Icon, title, description, actionLabel, onAction, var
 
 export default function DashboardPage() {
   const [projects, setProjects] = useState<ProjectData[]>([]);
-  const [recentDeployments, setRecentDeployments] = useState<DeploymentData[]>([]);
+  const [recentDeployments, setRecentDeployments] = useState<DeploymentRecord[]>([]);
+  const [deploymentsUnavailable, setDeploymentsUnavailable] = useState(false);
   const [stats, setStats] = useState<StatsData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isDeploymentsLoading, setIsDeploymentsLoading] = useState(true);
@@ -204,7 +155,6 @@ export default function DashboardPage() {
     abortControllerRef.current = controller;
 
     try {
-      if (mountedRef.current) setIsLoading(true);
       const res = await fetch("/api/projects", {
         cache: "no-store",
         signal: controller.signal,
@@ -236,7 +186,6 @@ export default function DashboardPage() {
     if (!mountedRef.current) return;
 
     try {
-      if (mountedRef.current) setIsDeploymentsLoading(true);
       const res = await fetch("/api/deployments", { cache: "no-store" });
       if (!res.ok) {
         if (res.status === 401) {
@@ -245,25 +194,26 @@ export default function DashboardPage() {
         }
         throw new Error("Failed to fetch deployments");
       }
-      const allDeployments: DeploymentData[] = await res.json();
+      const allDeployments: DeploymentRecord[] = await res.json();
       if (mountedRef.current) {
         setRecentDeployments(allDeployments.slice(0, 5));
+        setDeploymentsUnavailable(false);
       }
     } catch (error) {
       if (!mountedRef.current) return;
       console.error("Failed to fetch deployments:", error);
+      setDeploymentsUnavailable(true);
     } finally {
       if (mountedRef.current) {
         setIsDeploymentsLoading(false);
       }
     }
-  }, []);
+  }, [router]);
 
   const fetchStats = useCallback(async () => {
     if (!mountedRef.current) return;
 
     try {
-      if (mountedRef.current) setIsStatsLoading(true);
       const res = await fetch("/api/projects/stats", { cache: "no-store" });
       if (!res.ok) {
         if (res.status === 401) {
@@ -284,19 +234,7 @@ export default function DashboardPage() {
         setIsStatsLoading(false);
       }
     }
-  }, []);
-
-  const fetchUser = useCallback(async () => {
-    if (!mountedRef.current) return;
-    try {
-      const res = await fetch("/api/auth/session", { cache: "no-store" });
-      if (res.ok) {
-        await res.json();
-      }
-    } catch {
-      // Ignore
-    }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -304,9 +242,8 @@ export default function DashboardPage() {
       fetchProjects();
       fetchRecentDeployments();
       fetchStats();
-      fetchUser();
     };
-    setTimeout(init, 0);
+    const startup = setTimeout(init, 0);
 
     intervalRef.current = setInterval(() => {
       fetchProjects();
@@ -316,10 +253,11 @@ export default function DashboardPage() {
 
     return () => {
       mountedRef.current = false;
+      clearTimeout(startup);
       if (intervalRef.current) clearInterval(intervalRef.current);
       if (abortControllerRef.current) abortControllerRef.current.abort();
     };
-  }, [fetchProjects, fetchRecentDeployments, fetchStats, fetchUser]);
+  }, [fetchProjects, fetchRecentDeployments, fetchStats]);
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -363,17 +301,11 @@ export default function DashboardPage() {
     }
   };
 
-  const totalProjects = stats?.totalProjects ?? projects.length;
-  const runningDeployments = stats?.runningDeployments ?? recentDeployments.filter(d => d.status === "RUNNING").length;
-  const failedDeployments = stats?.failedDeployments ?? recentDeployments.filter(d => d.status === "FAILED").length;
-  const totalDeployments = stats?.totalDeployments ?? recentDeployments.length;
-  const successRate = stats?.successRate ?? 0;
-
-  const statCards = [
-    createStatData("Projects", totalProjects, { variant: "projects", trend: totalProjects > 0 ? "up" : "neutral" }),
-    createStatData("Deployments", totalDeployments, { variant: "deployments" }),
-    createStatData("Running", runningDeployments, { variant: "running", trend: runningDeployments > 0 ? "up" : "neutral" }),
-    createStatData("Failed", failedDeployments, { variant: "failed", change: -2, changePeriod: "this week" }),
+  const summary = [
+    { label: "Projects", value: stats?.totalProjects, href: "/dashboard/projects" },
+    { label: "Deployments", value: stats?.totalDeployments, href: "/dashboard/deployments" },
+    { label: "Running", value: stats?.runningDeployments, href: "/dashboard/monitoring" },
+    { label: "Failed", value: stats?.failedDeployments, href: "/dashboard/logs" },
   ];
 
   return (
@@ -381,51 +313,57 @@ export default function DashboardPage() {
       title="Dashboard"
       description="Monitor your projects, deployments, and infrastructure."
     >
+      <Dialog open={isDeployModalOpen} onOpenChange={setIsDeployModalOpen}>
       <div className="space-y-8">
-        {/* Stats */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-        >
-          {isStatsLoading ? (
-            <>
-              {[1, 2, 3, 4].map((i) => <StatsSkeleton key={i} />)}
-            </>
-          ) : (
-            statCards.map((stat) => (
-              <StatsCard key={stat.label} stats={[stat]} columns={1} gap="md" variant="default" />
-            ))
-          )}
-        </motion.div>
+        <section className="workspace-overview" aria-labelledby="overview-heading">
+          <div className="workspace-overview-heading">
+            <div><h2 id="overview-heading">Deployment overview</h2><p>Track releases and find projects that need attention.</p></div>
+            <DialogTrigger render={<Button type="button" variant="default" className="gap-2" />}>
+              <Plus size={17} aria-hidden="true" /> New Project
+            </DialogTrigger>
+          </div>
+          <dl className="workspace-overview-metrics" aria-busy={isStatsLoading}>
+            {summary.map(({ label, value, href }) => <div key={label}>
+              <dt><Link href={href}>{label}<ArrowRight size={14} aria-hidden="true" /></Link></dt>
+              <dd>{value ?? "—"}</dd>
+            </div>)}
+          </dl>
+        </section>
 
-        {/* Main Content Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left Column: Projects + Recent Deployments */}
-          <div className="lg:col-span-2 space-y-6">
+        <div className="workspace-overview-grid">
+          <section className="workspace-overview-releases" aria-labelledby="overview-releases-title">
+            <div className="workspace-section-heading">
+              <h2 id="overview-releases-title">Recent deployments</h2>
+              <Link href="/dashboard/deployments">Deployment history <ArrowRight size={15} aria-hidden="true" /></Link>
+            </div>
+            {deploymentsUnavailable && <div className="workspace-ledger-message" role="status">
+              <span>Could not refresh deployments.</span>
+              <button type="button" onClick={fetchRecentDeployments}>Try again</button>
+            </div>}
+            {isDeploymentsLoading ? (
+              <div className="workspace-ledger-message" role="status">Loading deployments…</div>
+            ) : recentDeployments.length > 0 ? (
+              <DeploymentLedger records={recentDeployments} />
+            ) : !deploymentsUnavailable && (
+              <div className="workspace-ledger-message">Your first deployment will appear here after you create a project.</div>
+            )}
+          </section>
+          <div id="activity" className="workspace-overview-activity"><ActivityFeed limit={10} /></div>
+          <div className="workspace-overview-projects">
             {/* Projects */}
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={{ y: 20 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.4, delay: 0.1 }}
               className="space-y-4"
             >
               <div className="flex items-center justify-between">
                 <h2 className="text-xl font-semibold tracking-tight text-white">Your Projects</h2>
-                <Button
-                  variant="default"
-                  size="sm"
-                  onClick={() => setIsDeployModalOpen(true)}
-                  className="gap-2"
-                >
-                  <Plus className="h-4 w-4" />
-                  New Project
-                </Button>
+                <Link href="/dashboard/projects" className="flex items-center gap-1 text-sm text-zinc-400 hover:text-white">All projects <ArrowRight size={14} aria-hidden="true" /></Link>
               </div>
 
               {isLoading ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" aria-busy="true" aria-label="Loading projects">
+                <div className="workspace-project-grid" role="group" aria-busy="true" aria-label="Loading projects">
                   {[1, 2, 3].map((i) => <ProjectSkeleton key={i} />)}
                 </div>
               ) : projects.length === 0 ? (
@@ -438,7 +376,7 @@ export default function DashboardPage() {
                   variant="centered"
                 />
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" role="list" aria-label="Projects">
+                <div className="workspace-project-grid" role="list" aria-label="Projects">
                   {projects.map((project) => (
                     <ProjectCard
                       key={project.id}
@@ -450,134 +388,51 @@ export default function DashboardPage() {
               )}
             </motion.div>
 
-            {/* Recent Deployments */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, delay: 0.2 }}
-              className="space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl font-semibold tracking-tight text-white">Recent Deployments</h2>
-                <Link
-                  href="/dashboard/deployments"
-                  className="text-sm text-zinc-400 hover:text-white transition-colors flex items-center gap-1"
-                >
-                  View all
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-
-              {isDeploymentsLoading ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4" aria-busy="true" aria-label="Loading deployments">
-                  {[1, 2].map((i) => <DeploymentSkeleton key={i} />)}
-                </div>
-              ) : recentDeployments.length === 0 ? (
-                <EmptyState
-                  icon={Terminal}
-                  title="No deployments yet"
-                  description="Your deployments will appear here once you create a project and push code to GitHub."
-                  actionLabel="Create Project"
-                  onAction={() => setIsDeployModalOpen(true)}
-                />
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4" role="list" aria-label="Recent deployments">
-                  {recentDeployments.map((deployment) => (
-                    <DeploymentCard
-                      key={deployment.id}
-                      deployment={deployment}
-                      variant="default"
-                      showActions
-                      onViewLogs={(id) => router.push(`/dashboard/projects/${deployment.projectId}?deployment=${id}`)}
-                      onRetry={(id) => router.push(`/dashboard/projects/${deployment.projectId}?retry=${id}`)}
-                      onStop={(id) => router.push(`/dashboard/projects/${deployment.projectId}?stop=${id}`)}
-                      onOpenLive={(url) => window.open(url, "_blank")}
-                    />
-                  ))}
-                </div>
-              )}
-            </motion.div>
-          </div>
-
-          {/* Right Column: Activity Feed */}
-          <div className="lg:col-span-1">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, delay: 0.3 }}
-              className="h-full"
-            >
-              <ActivityFeed limit={10} />
-            </motion.div>
           </div>
         </div>
       </div>
 
-      <AnimatePresence>
-        {isDeployModalOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsDeployModalOpen(false)}
-              className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 p-4"
-            >
-              <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "rounded-2xl overflow-hidden")}>
-                <div className="flex items-center justify-between p-5 border-b border-white/10 bg-white/[0.02]">
-                  <div>
-                    <h3 className="text-lg font-semibold text-white">New Project</h3>
-                    <p className="text-sm text-zinc-400">Deploy a new project from GitHub.</p>
-                  </div>
-                  <motion.button
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => setIsDeployModalOpen(false)}
-                    className="p-1 rounded-md text-zinc-500 hover:text-white hover:bg-white/10 transition-colors"
-                    aria-label="Close modal"
-                  >
-                    <Square className="w-5 h-5" />
-                  </motion.button>
+        <DialogContent className="sm:max-w-lg max-h-[calc(100svh-2rem)] overflow-y-auto gap-0 rounded-md border border-border p-0">
+                <div className="p-5 pr-12 border-b border-border">
+                  <DialogTitle>New Project</DialogTitle>
+                  <DialogDescription>Deploy a new project from GitHub.</DialogDescription>
                 </div>
 
                 <form onSubmit={handleCreateProject} className="p-5 space-y-5">
                   <div className="space-y-4">
                     <div>
-                      <label className="block text-sm font-medium text-zinc-300 mb-1.5">Repository</label>
+                      <label htmlFor="overview-repository" className="block text-sm font-medium text-[#ded4c7] mb-1.5">Repository</label>
                       <input
+                        id="overview-repository"
                         required
-                        type="text"
-                        placeholder="username/repo-name"
+                        type="url"
+                        placeholder="https://github.com/owner/repository"
                         value={formData.repository}
                         onChange={(e) => setFormData({ ...formData, repository: e.target.value })}
-                        className="w-full bg-[#030303] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
+                        className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
                       />
                     </div>
 
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-sm font-medium text-zinc-300 mb-1.5">Project Name</label>
+                        <label htmlFor="overview-name" className="block text-sm font-medium text-[#ded4c7] mb-1.5">Project Name</label>
                         <input
+                          id="overview-name"
                           required
                           type="text"
                           placeholder="my-awesome-app"
                           value={formData.name}
                           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                          className="w-full bg-[#030303] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
+                          className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-zinc-300 mb-1.5">Framework</label>
+                        <label htmlFor="overview-framework" className="block text-sm font-medium text-[#ded4c7] mb-1.5">Framework</label>
                         <select
+                          id="overview-framework"
                           value={formData.framework}
                           onChange={(e) => setFormData({ ...formData, framework: e.target.value })}
-                          className="w-full bg-[#030303] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all appearance-none"
+                          className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all appearance-none"
                         >
                           <option>Next.js</option>
                           <option>Node.js</option>
@@ -589,13 +444,14 @@ export default function DashboardPage() {
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-zinc-300 mb-1.5">Branch</label>
+                      <label htmlFor="overview-branch" className="block text-sm font-medium text-[#ded4c7] mb-1.5">Branch</label>
                       <input
+                        id="overview-branch"
                         required
                         type="text"
                         value={formData.branch}
                         onChange={(e) => setFormData({ ...formData, branch: e.target.value })}
-                        className="w-full bg-[#030303] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
+                        className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
                       />
                     </div>
                   </div>
@@ -628,11 +484,8 @@ export default function DashboardPage() {
                     </Button>
                   </div>
                 </form>
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+        </DialogContent>
+      </Dialog>
     </DashboardLayout>
   );
 }

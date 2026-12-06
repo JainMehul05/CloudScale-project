@@ -122,7 +122,7 @@ function getActionButtons({
         variant="ghost"
         size="icon-sm"
         onClick={() => onViewLogs?.(deployment.id)}
-        className="text-zinc-400 hover:text-[#00E5FF]"
+        className="text-zinc-400 hover:text-[#ff9d78]"
         aria-label="View logs"
       >
         <Terminal className="w-4 h-4" />
@@ -133,7 +133,7 @@ function getActionButtons({
           variant="ghost"
           size="icon-sm"
           onClick={() => onOpenLive?.(deployment.liveUrl as string)}
-          className="text-zinc-400 hover:text-[#00FF9C]"
+          className="text-zinc-400 hover:text-[#a5dcae]"
           aria-label="Open live URL"
         >
           <Globe className="w-4 h-4" />
@@ -145,7 +145,7 @@ function getActionButtons({
           variant="ghost"
           size="icon-sm"
           onClick={() => window.open(deployment.deploymentUrl!, "_blank")}
-          className="text-zinc-400 hover:text-[#00E5FF]"
+          className="text-zinc-400 hover:text-[#ff9d78]"
           aria-label="Open deployment URL"
         >
           <ExternalLink className="w-4 h-4" />
@@ -157,7 +157,7 @@ function getActionButtons({
           variant="ghost"
           size="icon-sm"
           onClick={() => onStop?.(deployment.id)}
-          className="text-zinc-400 hover:text-[#FFCF32]"
+          className="text-zinc-400 hover:text-[#edc386]"
           aria-label="Stop deployment"
         >
           <Square className="w-4 h-4" />
@@ -169,7 +169,7 @@ function getActionButtons({
           variant="ghost"
           size="icon-sm"
           onClick={() => onRetry?.(deployment.id)}
-          className="text-zinc-400 hover:text-[#00FF9C]"
+          className="text-zinc-400 hover:text-[#a5dcae]"
           aria-label="Retry deployment"
         >
           <RotateCcw className="w-4 h-4" />
@@ -181,7 +181,7 @@ function getActionButtons({
           variant="ghost"
           size="icon-sm"
           onClick={() => onDelete?.(deployment.id)}
-          className="text-zinc-400 hover:text-[#FF3366]"
+          className="text-zinc-400 hover:text-[#ffa397]"
           aria-label="Delete deployment"
         >
           <Trash2 className="w-4 h-4" />
@@ -241,7 +241,7 @@ export function DeploymentCard({
               variant="ghost"
               size="icon-sm"
               onClick={() => onViewLogs?.(deployment.id)}
-              className="text-zinc-400 hover:text-[#00E5FF]"
+              className="text-zinc-400 hover:text-[#ff9d78]"
               aria-label="View logs"
             >
               <Terminal className="w-4 h-4" />
@@ -316,23 +316,23 @@ export function DeploymentCard({
           </div>
 
           {deployment.liveUrl && (
-            <div className="p-3 rounded-xl bg-gradient-to-r from-[#00FF9C]/10 to-[#00E5FF]/10 border border-[#00FF9C]/20">
+            <div className="p-3 rounded-xl bg-gradient-to-r from-[#a5dcae]/10 to-[#ff9d78]/10 border border-[#a5dcae]/20">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-[#00FF9C]" />
-                  <span className="text-sm font-medium text-[#00FF9C]">Live URL</span>
+                  <Globe className="w-4 h-4 text-[#a5dcae]" />
+                  <span className="text-sm font-medium text-[#a5dcae]">Live URL</span>
                 </div>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => onOpenLive?.(deployment.liveUrl!)}
-                  className="text-[#00FF9C] hover:bg-[#00FF9C]/10"
+                  className="text-[#a5dcae] hover:bg-[#a5dcae]/10"
                 >
                   Open
                   <ExternalLink className="w-3.5 h-3.5 ml-1" />
                 </Button>
               </div>
-              <p className="text-xs text-[#00FF9C]/80 mt-1 font-mono truncate max-w-xs">{deployment.liveUrl}</p>
+              <p className="text-xs text-[#a5dcae]/80 mt-1 font-mono truncate max-w-xs">{deployment.liveUrl}</p>
             </div>
           )}
 
@@ -344,7 +344,7 @@ export function DeploymentCard({
                   variant="ghost"
                   size="icon-sm"
                   onClick={() => onViewLogs?.(deployment.id)}
-                  className="text-zinc-400 hover:text-[#00E5FF]"
+                  className="text-zinc-400 hover:text-[#ff9d78]"
                 >
                   <Download className="w-3.5 h-3.5" />
                 </Button>
@@ -377,19 +377,19 @@ export function DeploymentCard({
   }
 
   return (
-    <Card className={baseStyles}>
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-4">
+    <Card className={baseStyles} role="listitem">
+      <CardHeader className="gap-3 pb-3">
+        <div className="flex items-start gap-4">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center shrink-0", `bg-[${statusStyles.bg}] border border-[${statusStyles.border}]`)}>
               {getStatusIcon(deployment.status)}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <CardTitle className="text-base truncate max-w-[300px]">{deployment.projectName}</CardTitle>
+                <CardTitle className="wrap-anywhere text-base">{deployment.projectName}</CardTitle>
                 <StatusBadge status={deployment.status} />
               </div>
-              <CardDescription className="flex items-center gap-2 text-xs mt-1">
+              <CardDescription className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                 <span className="font-mono text-zinc-400">{deployment.id.slice(0, 12)}...</span>
                 <span className="text-zinc-600">•</span>
                 <span className="text-zinc-500">{formatRelativeTime(deployment.createdAt)}</span>
@@ -400,17 +400,17 @@ export function DeploymentCard({
               </CardDescription>
             </div>
           </div>
-          {showActions && getActionButtons({
-            status: deployment.status,
-            onRetry,
-            onStop,
-            onDelete,
-            onViewLogs,
-            onOpenLive,
-            deployment,
-            showActions,
-          })}
         </div>
+        {showActions && getActionButtons({
+          status: deployment.status,
+          onRetry,
+          onStop,
+          onDelete,
+          onViewLogs,
+          onOpenLive,
+          deployment,
+          showActions,
+        })}
       </CardHeader>
 
       {deployment.liveUrl && (
@@ -418,7 +418,7 @@ export function DeploymentCard({
           <Button
             variant="ghost"
             size="sm"
-            className="w-full justify-start gap-2 text-left text-[#00FF9C] hover:bg-[#00FF9C]/10"
+            className="w-full justify-start gap-2 text-left text-[#a5dcae] hover:bg-[#a5dcae]/10"
             onClick={() => onOpenLive?.(deployment.liveUrl!)}
           >
             <Globe className="w-4 h-4" />
