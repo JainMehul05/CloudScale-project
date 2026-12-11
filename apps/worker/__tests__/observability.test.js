@@ -43,15 +43,24 @@ test('collects bounded metrics and exports a correlated trace without operation 
       telemetry.event('fixture.event', 'info', { token: 'injected-credential' });
     }, { parent, kind: 'CONSUMER' });
     await telemetry.observeHttp('/api/projects/00000000?secret=private', 'GET', async () => new Response(null, { status: 503 }));
+    await telemetry.operation('copilot.generate', async () => {
+      telemetry.event('copilot.completed', 'info', { prompt: 'synthetic-private-prompt' });
+    });
+    telemetry.event('copilot.approved');
     const metrics = await state.registry.metrics();
     expect(metrics).toMatch(/cloudscale_http_requests_total\{[^\n]*route="\/api\/projects\/:id"[^\n]*status_class="2xx"/);
     expect(metrics).toContain('cloudscale_http_duration_seconds_bucket');
     expect(metrics).toContain('route="other"');
     expect(metrics).not.toContain('secret=private');
+    expect(metrics).toMatch(/cloudscale_copilot_events_total\{[^\n]*event="completed"/);
+    expect(metrics).toMatch(/cloudscale_copilot_events_total\{[^\n]*event="approved"/);
+    expect(metrics).toMatch(/cloudscale_operation_duration_seconds_count\{[^\n]*operation="copilot.generate"/);
+    expect(metrics).not.toContain('synthetic-private-prompt');
     await Promise.all([state.provider.forceFlush(), state.logs.forceFlush()]);
     expect(received.some((item) => item.path === '/v1/traces' && item.content.includes('job.process'))).toBe(true);
     expect(received.some((item) => item.path === '/v1/logs' && item.content.includes('fixture.event'))).toBe(true);
     expect(JSON.stringify(received)).not.toContain('injected-credential');
+    expect(JSON.stringify(received)).not.toContain('synthetic-private-prompt');
   } finally {
     await Promise.allSettled([state?.provider?.shutdown(), state?.logs?.shutdown()]);
     await new Promise((resolve) => server.close(resolve));

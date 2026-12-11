@@ -277,6 +277,18 @@ async function main() {
   saveState();
   const owner = await login('phase5-owner');
   const other = await login('phase5-other');
+  if (process.env.CLOUDSCALE_PHASE8_FIXTURE === 'browser') {
+    const project = await expectResponse(owner, '/api/projects', 201, 'POST', {
+      name: run + '-build', githubRepo: repository, branch: run + '-failure',
+    });
+    await waitFor(async () => {
+      const row = await prisma.deployment.findUnique({ where: { id: project.lastDeploymentId } });
+      return row?.status === 'FAILED' && row.logs?.includes('INVALID_FIXTURE_INSTRUCTION');
+    }, 'controlled Docker build failure');
+    console.log('PHASE8_BUILD_ID=' + project.lastDeploymentId);
+    console.log('PROJECT_ID=' + project.id);
+    return;
+  }
   const project = await expectResponse(owner, '/api/projects', 201, 'POST', { name: run, githubRepo: repository, branch: 'main' });
   const projectPath = '/api/projects/' + project.id;
   const integration = projectPath + '/github';

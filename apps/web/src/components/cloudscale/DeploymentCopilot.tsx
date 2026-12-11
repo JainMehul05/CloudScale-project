@@ -92,6 +92,7 @@ export function DeploymentCopilot({ deploymentId }: { deploymentId: string }) {
       let complete = false;
       for (;;) {
         const { value, done } = await reader.read();
+        abort.signal.throwIfAborted();
         if (done) break;
         buffer += value;
         const lines = buffer.split("\n");
@@ -119,6 +120,12 @@ export function DeploymentCopilot({ deploymentId }: { deploymentId: string }) {
       setProgress("");
       requestAnimationFrame(() => input.current?.focus());
     }
+  }
+
+  function cancelInvestigation() {
+    request.current?.abort();
+    setProgress("");
+    setError("Investigation cancelled.");
   }
 
   return <div className="mx-auto max-w-5xl space-y-5 text-sm leading-6 [overflow-wrap:anywhere]">
@@ -149,8 +156,8 @@ export function DeploymentCopilot({ deploymentId }: { deploymentId: string }) {
               className="block w-full rounded-md border border-[#777064] bg-[var(--surface-input)] p-3 text-base"
               value={question} readOnly={busy} onChange={e => setQuestion(e.target.value)} placeholder="Ask about this deployment. Leave out secrets." />
             <div className="flex flex-wrap items-center gap-3">
-              {progress ? <Button type="button" variant="outline" onClick={() => request.current?.abort()}>Cancel</Button> :
-              <Button type="submit" disabled={loading || question.trim().length < 3}><Search />{error && question ? "Retry question" : "Investigate"}</Button>}
+              {progress ? <Button key="cancel" type="button" variant="outline" onClick={cancelInvestigation}>Cancel</Button> :
+              <Button key="submit" type="submit" disabled={loading || question.trim().length < 3}><Search />{error && question ? "Retry question" : "Investigate"}</Button>}
               <p role="status">{progress}</p>
             </div>
             {error && <p role="alert" className="text-[#ffc3a5]">{error}</p>}

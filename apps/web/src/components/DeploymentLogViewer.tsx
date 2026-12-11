@@ -309,8 +309,8 @@ export function DeploymentLogViewer({
 
       {error && (
         <motion.div
-          initial={reducedMotion ? false : { opacity: 0, height: 0 }}
-          animate={reducedMotion ? false : { opacity: 1, height: "auto" }}
+          initial={reducedMotion ? false : { height: 0 }}
+          animate={reducedMotion ? false : { height: "auto" }}
           className="px-4 py-2 bg-red-500/10 border-b border-red-500/20 text-red-400 text-sm flex items-center justify-between"
         >
           <span className="flex items-center gap-2">
@@ -340,16 +340,11 @@ export function DeploymentLogViewer({
       >
         <AnimatePresence mode="popLayout">
           {filteredLogs.length === 0 ? (
-            <motion.div
-              initial={reducedMotion ? undefined : { opacity: 0, y: 10 }}
-              animate={reducedMotion ? undefined : { opacity: 1, y: 0 }}
-              exit={reducedMotion ? undefined : { opacity: 0, y: -10 }}
-              className="flex flex-col items-center justify-center h-full text-zinc-600"
-            >
-              <Loader2 className="w-8 h-8 animate-spin mb-3 text-zinc-500" />
+            <div className="flex h-full flex-col items-center justify-center text-[#ada596]">
+              <Loader2 className="mb-3 h-8 w-8 motion-safe:animate-spin" aria-hidden="true" />
               <p className="text-sm">Waiting for logs...</p>
-              <p className="text-xs text-zinc-400 mt-1">Logs will appear here once the deployment starts</p>
-            </motion.div>
+              <p className="mt-1 text-xs">Logs will appear here once the deployment starts</p>
+            </div>
           ) : (
             <div className="font-mono text-[12px] leading-relaxed">
               {filteredLogs.map((log) => (

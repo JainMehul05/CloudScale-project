@@ -2,7 +2,8 @@ param(
     [ValidatePattern('^https://github\.com/[\w.-]+/[\w.-]+/?$')][string]$Repository,
     [ValidatePattern('^[a-zA-Z0-9_./-]+$')][string]$Branch = 'main',
     [ValidateSet('Full', 'Core', 'BrowserAuth', 'Browser', 'BrowserStartup', 'Phase5', 'Phase5Browser', 'Phase7', 'Phase7Baseline', 'Phase7Minimal', 'Phase7Browser', 'Phase8')][string]$Suite = 'Full',
-    [ValidateSet('smoke', 'baseline', 'moderate')][string]$BenchmarkProfile
+    [ValidateSet('smoke', 'baseline', 'moderate')][string]$BenchmarkProfile,
+    [switch]$CopilotBrowserOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,6 +16,7 @@ $network = "$run-workloads"
 $useBundledFixture = !$Repository
 $runCoreChecks = $Suite -in @('Core', 'Full')
 $runPhase8 = $Suite -eq 'Phase8'
+if ($CopilotBrowserOnly -and !$runPhase8) { throw 'Select Phase8 for the focused browser run.' }
 $runPhase5 = $Suite -in @('Phase5', 'Phase5Browser', 'Phase8')
 $runPhase7 = $Suite -eq 'Phase7'
 $phase7Suites = @('Phase7', 'Phase7Baseline', 'Phase7Minimal')
@@ -210,6 +212,7 @@ try {
                 $web.environment.CLOUDSCALE_WORKLOAD_SAMPLES = '1'
                 $worker.environment.CLOUDSCALE_WORKLOAD_SAMPLES = '1'
                 $web.environment.CLOUDSCALE_PHASE8_FIXTURE = '1'
+                if ($CopilotBrowserOnly) { $web.environment.CLOUDSCALE_PHASE8_FIXTURE = 'browser' }
             }
         }
         [IO.File]::WriteAllText($compose, ($settings | ConvertTo-Json -Depth 15))
