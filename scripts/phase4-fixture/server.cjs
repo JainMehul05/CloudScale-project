@@ -20,6 +20,11 @@ http.createServer((req, res) => {
   }
   if (req.url === '/health') {
     res.setHeader('content-type', 'application/json');
+    if (process.env.PHASE8_FAIL_HEALTH === '1') {
+      res.writeHead(503);
+      res.end(JSON.stringify({ status: 'unhealthy' }));
+      return;
+    }
     res.end(JSON.stringify({ status: 'healthy' }));
     return;
   }

@@ -12,6 +12,8 @@ const statePath = '/fixtures/github-state.json';
 
 globalThis.fetch = async (input, options) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  if (process.env.CLOUDSCALE_PHASE8_FIXTURE === '1' && url.origin === 'http://host.docker.internal:11434' &&
+      JSON.parse(readFileSync(statePath, 'utf8')).ollamaUnavailable) return new Response(null, { status: 503 });
   if (url.origin !== 'https://api.github.com') return transport(input, options);
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
   const path = url.pathname;
@@ -28,6 +30,11 @@ globalThis.fetch = async (input, options) => {
   if (path === '/installation/repositories') return Response.json({ repositories: [repository], total_count: 1 });
   if (path === '/repositories/202') return Response.json(repository);
   const prefix = '/repos/' + repository.full_name;
+  if (path.startsWith(prefix + '/git/commits/') && auth === 'Bearer fixture-contents') {
+    const sha = path.slice((prefix + '/git/commits/').length);
+    if (!state.revisions?.includes(sha)) return Response.json({}, { status: 404 });
+    return Response.json({ sha });
+  }
   if (path === prefix + '/branches/main') return Response.json({ name: 'main' });
   if (path === prefix + '/git/ref/heads/main') {
     if (state.unavailable) return Response.json({}, { status: 503 });

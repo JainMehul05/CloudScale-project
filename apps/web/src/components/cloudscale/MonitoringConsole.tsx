@@ -76,8 +76,20 @@ function OverviewPanel({ data }: { data: Overview }) {
           </ul> : <p className="py-6 text-sm text-zinc-400">No failed deployments in this time range.</p>}
         </section>
       </div>
-      <section className={panel}>
-        <h2 className="text-base font-semibold">Recent deployments</h2>
+        {data.resources?.length > 0 && <section className={panel}>
+          <h2 className="text-base font-semibold">Workload resources</h2>
+          <ul className="divide-y divide-white/10">
+            {data.resources.map(row => {
+              const [latest] = row.samples;
+              return <li className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm" key={row.id}>
+                <Link className="underline" href={`/dashboard/deployments/${row.id}`}>{row.projectName}</Link>
+                <span>{latest.cpuPercent}% CPU · {Math.round(latest.memoryBytes / 1048576)} / {Math.round(latest.limitBytes / 1048576)} MiB · {dateTime(new Date(latest.at))}</span>
+              </li>;
+            })}
+          </ul>
+        </section>}
+        <section className={panel}>
+          <h2 className="text-base font-semibold">Recent deployments</h2>
         <ul className="mt-2 divide-y divide-white/10">
           {data.deployments.map((row) => <li key={row.id} className="grid gap-1 py-3 text-sm sm:grid-cols-[1fr_auto_auto] sm:items-center sm:gap-4">
             <Link className="min-w-0 break-words text-cyan-200 hover:underline" href={`/dashboard/deployments/${row.id}`}>{row.project.name}</Link>
@@ -177,7 +189,10 @@ export function MonitoringConsole({ view = "overview", deploymentId }: { view?: 
           </>}
           <button type="button" className={button} onClick={() => setRevision((value) => value + 1)}><RotateCw className="size-4" aria-hidden="true" /> Refresh</button>
         </form>
-        {deploymentId && <Link href={`/dashboard/deployments/${deploymentId}`} className="self-start text-sm text-cyan-200 hover:underline">Back to deployment</Link>}
+          {deploymentId && <div className="flex flex-wrap gap-4 text-sm text-cyan-200">
+            <Link href={`/dashboard/deployments/${deploymentId}`} className="hover:underline">Back to deployment</Link>
+            <Link href={`/dashboard/deployments/${deploymentId}/copilot`} className="hover:underline">Open Copilot</Link>
+          </div>}
         {!loaded && <div className={panel} role="status">Loading telemetry…</div>}
         {loaded?.error && <div className={panel} role="alert">{loaded.error} Use Refresh to retry.</div>}
         {overview && <OverviewPanel data={overview} />}

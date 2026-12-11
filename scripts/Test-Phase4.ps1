@@ -1,7 +1,7 @@
 param(
     [ValidatePattern('^https://github\.com/[\w.-]+/[\w.-]+/?$')][string]$Repository,
     [ValidatePattern('^[a-zA-Z0-9_./-]+$')][string]$Branch = 'main',
-    [ValidateSet('Full', 'Core', 'BrowserAuth', 'Browser', 'BrowserStartup', 'Phase5', 'Phase5Browser', 'Phase7', 'Phase7Baseline', 'Phase7Minimal', 'Phase7Browser')][string]$Suite = 'Full',
+    [ValidateSet('Full', 'Core', 'BrowserAuth', 'Browser', 'BrowserStartup', 'Phase5', 'Phase5Browser', 'Phase7', 'Phase7Baseline', 'Phase7Minimal', 'Phase7Browser', 'Phase8')][string]$Suite = 'Full',
     [ValidateSet('smoke', 'baseline', 'moderate')][string]$BenchmarkProfile
 )
 
@@ -14,7 +14,8 @@ $envFile = Join-Path $temp 'empty.env'
 $network = "$run-workloads"
 $useBundledFixture = !$Repository
 $runCoreChecks = $Suite -in @('Core', 'Full')
-$runPhase5 = $Suite -in @('Phase5', 'Phase5Browser')
+$runPhase8 = $Suite -eq 'Phase8'
+$runPhase5 = $Suite -in @('Phase5', 'Phase5Browser', 'Phase8')
 $runPhase7 = $Suite -eq 'Phase7'
 $phase7Suites = @('Phase7', 'Phase7Baseline', 'Phase7Minimal')
 $runMonitoring = $runPhase7 -or $Suite -eq 'Phase7Minimal'
@@ -128,9 +129,11 @@ try {
             '-f', (Join-Path $root 'infra/observability/compose.yml'))
         if ($runPhase7) {
             $env:CLOUDSCALE_TRACE_SAMPLE = '1'
+            $env:CLOUDSCALE_ALERTMANAGER_CONFIG = Join-Path $PSScriptRoot 'phase7-alertmanager-fixture.yml'
             $composeArgs += @('-f', (Join-Path $root 'infra/observability/compose.diagnostics.yml'))
             $settings.services.web.volumes += (Bind-File 'phase7-check.cjs' '/fixtures/phase7.cjs')
             $settings.services.web.volumes += @{ type = 'bind'; source = $grafanaFile; target = '/run/secrets/cloudscale_grafana_admin'; read_only = $true }
+            $settings.services.mail.networks = @('default', 'observability')
         }
     }
     if ($useBundledFixture) {
@@ -144,7 +147,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Fixture Git staging failed' }
         & git -C $fixturePath -c user.name=CloudScale -c user.email=fixture@example.test -c commit.gpgsign=false -c core.hooksPath=.git/disabled-hooks commit -m 'Add Phase 4 fixture'
         if ($LASTEXITCODE -ne 0) { throw 'Fixture Git commit failed' }
-        if ($runCoreChecks) {
+        if ($runCoreChecks -or $runPhase8) {
             & git -C $fixturePath checkout -b "$run-failure"
             if ($LASTEXITCODE -ne 0) { throw 'Failure fixture branch creation failed' }
             [IO.File]::WriteAllText((Join-Path $fixturePath 'Dockerfile'), "FROM scratch`nINVALID_FIXTURE_INSTRUCTION expected`n")
@@ -198,6 +201,16 @@ try {
             $worker.environment.GITHUB_REPORT_STATUSES = 'true'
             $web.volumes += (Bind-File 'phase5-api.cjs' '/fixtures/phase5-api.cjs')
             $web.environment.GITHUB_WEBHOOK_SECRET = $secret
+            $web.environment.CLOUDSCALE_COPILOT_ENABLED = '1'
+            if ($runPhase8) {
+                $vector = Get-Content -LiteralPath (Join-Path $root 'infra/copilot/compose.vector.yml') | Where-Object { $_ -match '^\s+image:' }
+                $settings.services.postgres.image = ($vector -split '\s+image:\s+')[1]
+                $web.environment.CLOUDSCALE_OLLAMA_DESKTOP = '1'
+                $web.environment.CLOUDSCALE_OLLAMA_URL = 'http://host.docker.internal:11434'
+                $web.environment.CLOUDSCALE_WORKLOAD_SAMPLES = '1'
+                $worker.environment.CLOUDSCALE_WORKLOAD_SAMPLES = '1'
+                $web.environment.CLOUDSCALE_PHASE8_FIXTURE = '1'
+            }
         }
         [IO.File]::WriteAllText($compose, ($settings | ConvertTo-Json -Depth 15))
     }
@@ -209,6 +222,11 @@ try {
     $stage = 'fresh database migration'
     Invoke-CheckedDocker @composeArgs run --rm --no-deps worker node /app/node_modules/prisma/build/index.js migrate deploy --schema /fixtures/prisma/schema.prisma
     Invoke-CheckedDocker @composeArgs run --rm --no-deps worker node /app/node_modules/prisma/build/index.js migrate status --schema /fixtures/prisma/schema.prisma
+    if ($runPhase8) {
+        Get-Content -Raw -LiteralPath (Join-Path $root 'infra/copilot/enable-vector.sql') |
+            & docker @composeArgs exec -T postgres psql -v ON_ERROR_STOP=1 -U fixture -d cloudscale_fixture
+        if ($LASTEXITCODE -ne 0) { throw 'Phase 8 vector bootstrap failed' }
+    }
     $lineages = @()
     if ($runCoreChecks) { $lineages = @('web', 'worker') }
     foreach ($lineage in $lineages) {
@@ -371,7 +389,13 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
         $stage = 'authenticated Chromium dashboard'
         $projectLine = $output | Where-Object { $_ -match '^PROJECT_ID=[a-f0-9-]{36}$' } | Select-Object -Last 1
         if (!$projectLine) { throw 'Fixture project ID missing' }
-        & node $browserScript $browserExe $base $run $Repository $Branch $useBundledFixture $projectLine.Substring(11) $Suite
+        if ($runPhase8) {
+            $copilotLine = $output | Where-Object { $_ -match '^PHASE8_BUILD_ID=[a-f0-9-]{36}$' } | Select-Object -Last 1
+            if (!$copilotLine) { throw 'Phase 8 build fixture missing' }
+            & node (Join-Path $PSScriptRoot 'phase8-browser.cjs') $browserExe $base $copilotLine.Substring(16)
+        } else {
+            & node $browserScript $browserExe $base $run $Repository $Branch $useBundledFixture $projectLine.Substring(11) $Suite
+        }
         if ($LASTEXITCODE -ne 0) { throw 'Authenticated browser verification failed' }
     }
     if ($runPhase7) {

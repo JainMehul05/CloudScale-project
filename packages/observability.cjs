@@ -5,6 +5,8 @@ const { performance } = require('node:perf_hooks');
 const stateKey = Symbol.for('cloudscale.observability');
 const stages = new Set(['QUEUED', 'VALIDATING', 'CLONING', 'DETECTING', 'BUILDING', 'STARTING', 'HEALTH_CHECK', 'RUNNING', 'FAILED', 'STOPPED']);
 const operations = new Set(['queue.enqueue', 'job.process', 'git.checkout', 'docker.build', 'docker.start', 'workload.health', 'deployment.transition', 'database.claim', 'database.project_create', 'github.reconcile', 'deployments.cleanup']);
+for (const stage of ['retrieve', 'embed', 'generate', 'validate', 'investigate']) operations.add('copilot.' + stage);
+const copilotEvents = new Set(['completed', 'failed', 'cancelled', 'timeout', 'invalid', 'proposed', 'approved', 'rejected', 'action_failed']);
 const levels = new Set(['info', 'warn', 'error']);
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const traceparent = /^00-[a-f0-9]{32}-[a-f0-9]{16}-0[01]$/;
@@ -46,6 +48,7 @@ function setup(service) {
     active: metric(Gauge, 'http_active', 'HTTP handlers in progress', []),
     steps: metric(Histogram, 'operation_duration_seconds', 'Operation duration', ['operation', 'result'], { buckets }),
     jobs: metric(Counter, 'jobs_total', 'Worker events', ['event']),
+    copilot: metric(Counter, 'copilot_events_total', 'Copilot request and approval outcomes', ['event']),
     stage: metric(Counter, 'deployment_transitions_total', 'Persisted deployment transitions', ['stage']),
     queue: metric(Gauge, 'queue_jobs', 'Queue job counts from BullMQ', ['state']),
     wait: metric(Histogram, 'job_wait_seconds', 'Time from enqueue to pickup', [], { buckets }),
@@ -108,6 +111,7 @@ function event(name, level = 'info', details = {}) {
   if (!state || !/^[a-z][a-z0-9_.]{0,70}$/.test(name) || !levels.has(level)) return;
   const context = state.api?.trace.getActiveSpan()?.spanContext();
   const record = { event: name };
+  if (name.startsWith('copilot.') && copilotEvents.has(name.slice(8))) state.copilot.inc({ event: name.slice(8) });
   if (uuid.test(details.deploymentId || '')) record.deployment_id = details.deploymentId;
   if (stages.has(details.stage)) record.stage = details.stage;
   if (details.result === 'ok' || details.result === 'error') record.result = details.result;

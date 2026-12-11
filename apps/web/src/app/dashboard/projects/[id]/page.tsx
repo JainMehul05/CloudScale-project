@@ -463,11 +463,12 @@ export default function ProjectDetailPage({
                 transition={{ duration: 0.4, delay: 0.1 }}
                 className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
               >
-                <div className="p-5 border-b border-white/10 flex items-center justify-between">
+                <div className="p-5 border-b border-white/10 flex flex-wrap gap-3 items-center justify-between">
                   <h3 className="font-semibold text-white flex items-center gap-2">
                     <Rocket className="w-5 h-5 text-cyan-400" />
                     Latest Deployment
                   </h3>
+                  <a className="text-sm hover:underline" href={`/dashboard/deployments/${latestDeployment.id}/copilot`}>Open Copilot</a>
                   <a
                     href={`/dashboard/deployments/${latestDeployment.id}`}
                     className="text-sm text-cyan-400 hover:text-cyan-300 flex items-center gap-1"

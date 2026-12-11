@@ -1,0 +1,10 @@
+# Windows host Ollama overlay. The model service remains on host loopback.
+services:
+  web:
+    environment:
+      CLOUDSCALE_COPILOT_ENABLED: "1"
+      CLOUDSCALE_OLLAMA_DESKTOP: "1"
+      CLOUDSCALE_OLLAMA_URL: http://host.docker.internal:11434
+  worker:
+    environment:
+      CLOUDSCALE_COPILOT_ENABLED: "1"

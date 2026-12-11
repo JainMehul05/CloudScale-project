@@ -27,6 +27,7 @@ jobs:
       - run: npm exec --workspace=web -- tsc --noEmit
       - run: npm run lint --workspace=web
       - run: npm test
+      - run: node scripts/Test-Phase8Database.cjs
       - run: npm audit --audit-level=high
       - run: npm audit --omit=dev --audit-level=moderate
 

@@ -8,6 +8,8 @@ generator client {
 }
 
 model Project {
+  copilotConversations CopilotConversation[]
+  copilotProposals CopilotActionProposal[]
   id          String       @id @default(uuid())
   name        String       @unique
   githubRepo  String
@@ -37,6 +39,8 @@ enum DeploymentStatus {
 }
 
 model Deployment {
+  copilotConversations CopilotConversation[]
+  copilotProposals CopilotActionProposal[]
   id            String   @id @default(uuid())
   projectId     String
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -144,6 +148,8 @@ model EnvironmentVariable {
 }
 
 model User {
+  copilotConversations CopilotConversation[]
+  copilotProposals CopilotActionProposal[]
   id                   String    @id @default(uuid())
   name                 String?
   email                String    @unique
@@ -219,4 +225,53 @@ model ActivityLog {
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
+}
+
+model CopilotConversation {
+  id           String @id @default(uuid())
+  userId       String
+  projectId    String
+  deploymentId String
+  user         User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project      Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deployment   Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  messages     CopilotMessage[]
+
+  @@index([userId, deploymentId, updatedAt])
+  @@index([updatedAt])
+}
+
+model CopilotMessage {
+  id             String @id @default(uuid())
+  conversationId String
+  conversation   CopilotConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String
+  content        Json
+  createdAt      DateTime @default(now())
+
+  @@index([conversationId, createdAt, id])
+}
+
+model CopilotActionProposal {
+  id                 String @id @default(uuid())
+  userId             String
+  projectId          String
+  deploymentId       String
+  sourceDeploymentId String
+  action             String
+  fingerprint        String
+  revision           String
+  state              String @default("PENDING")
+  resultDeploymentId String? @unique
+  expiresAt          DateTime
+  createdAt          DateTime @default(now())
+  decidedAt          DateTime?
+  user               User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project            Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deployment         Deployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([projectId, createdAt])
 }

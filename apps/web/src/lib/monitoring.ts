@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { redactText } from "@/lib/telemetry";
+import { workloadSamples } from "@/lib/workload-samples";
 
 export const windows = { "15m": 15, "1h": 60, "6h": 360, "24h": 1440 } as const;
 export type MonitoringWindow = keyof typeof windows;
@@ -43,6 +44,10 @@ export async function monitoringOverview(userId: string, range: MonitoringWindow
     }),
   ]);
   const results = samples.slice(0, 500);
+  const running = results.filter(row => row.status === "RUNNING").slice(0, 6);
+  const resources = (await Promise.all(running.map(async row => ({
+    id: row.id, projectName: row.project.name, samples: await workloadSamples(row.id),
+  })))).filter(row => row.samples.length);
   const bucketCount = 12;
   const bucketSize = (now.getTime() - start.getTime()) / bucketCount;
   const timeline = Array.from({ length: bucketCount }, (_, i) => ({
@@ -66,6 +71,7 @@ export async function monitoringOverview(userId: string, range: MonitoringWindow
     timeline,
     durationP95: durations.length ? durations[Math.ceil(durations.length * 0.95) - 1] : null,
     truncated: samples.length > results.length,
+    resources,
     deployments: results.slice(0, 12),
     failures: results.filter((deployment) => deployment.status === "FAILED").slice(0, 12),
   };

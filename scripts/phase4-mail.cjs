@@ -1,7 +1,21 @@
 const http = require('node:http');
 const messages = new Map();
+const alerts = new Map();
 http.createServer(async (req, res) => {
   try {
+    if (req.url === '/alerts') {
+      if (req.method === 'POST') {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const delivery = JSON.parse(Buffer.concat(chunks));
+        for (const alert of delivery.alerts) alerts.set(alert.labels.alertname + ':' + alert.status, true);
+        res.writeHead(204).end();
+      } else {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify([...alerts.keys()]));
+      }
+      return;
+    }
     if (req.method === 'POST' && req.url === '/send') {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);

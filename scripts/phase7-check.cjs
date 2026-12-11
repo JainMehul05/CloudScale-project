@@ -117,6 +117,10 @@ async function main() {
       return current.some((alert) => alert.labels.alertname === 'CloudScaleWorkerDown' && alert.status.state === 'active');
     });
   }
+  const expected = mode === 'alert-fire' ? 'firing' : 'resolved';
+  await eventually('worker alert delivered to disposable webhook receiver', async () =>
+    (await json('http://mail:8025/alerts')).includes('CloudScaleWorkerDown:' + expected));
+  console.log('PASS local webhook ' + expected + ' notification');
   console.log('PASS ' + mode);
 }
 

@@ -138,6 +138,27 @@
         "w": 12,
         "h": 8
       }
+    },
+    {
+      "id": 8,
+      "title": "Copilot outcomes",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "cloudscale-prom" },
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "targets": [
+        { "refId": "A", "expr": "sum by(event) (increase(cloudscale_copilot_events_total[15m]))", "legendFormat": "{{event}}" }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Copilot stage latency (p95)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "cloudscale-prom" },
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.95, sum by(le, operation) (rate(cloudscale_operation_duration_seconds_bucket{operation=~\"copilot[.].+\"}[15m])))", "legendFormat": "{{operation}}" }
+      ]
     }
   ]
 }

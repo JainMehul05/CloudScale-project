@@ -18,6 +18,7 @@ const { processDeliveries, reportStatuses } = require('./github-deployments');
 const { grantedInstallations, installationToken, repositoryPath } = require('../../packages/github.cjs');
 const telemetry = require('../../packages/observability.cjs');
 const { startWorkerMetrics } = require('./worker-metrics');
+const { startSamples } = require('./workload-samples');
 telemetry.setup('worker');
 
 const workloadNetwork = process.env.CLOUDSCALE_WORKLOAD_NETWORK;
@@ -964,6 +965,27 @@ const metricsServer = startWorkerMetrics(recoveryQueue, worker, redis);
 let stopping = false;
 let recoveryTimer;
 let recoveryTask;
+let nextCopilotMaintenance = 0;
+async function maintainCopilot() {
+  if (process.env.CLOUDSCALE_COPILOT_ENABLED !== '1' || Date.now() < nextCopilotMaintenance) return;
+  nextCopilotMaintenance = Date.now() + 3600000;
+  try {
+    const configured = Number(process.env.CLOUDSCALE_COPILOT_RETENTION_DAYS || 14);
+    const days = Number.isFinite(configured) ? Math.min(90, Math.max(1, configured)) : 14;
+    const cutoff = new Date(Date.now() - days * 86400000);
+    await prisma.$executeRaw`DELETE FROM "CopilotConversation" WHERE id IN (
+      SELECT id FROM "CopilotConversation" WHERE "updatedAt" < ${cutoff} ORDER BY "updatedAt" LIMIT 250
+    )`;
+    await prisma.$executeRaw`DELETE FROM "CopilotActionProposal" WHERE id IN (
+      SELECT id FROM "CopilotActionProposal" WHERE "expiresAt" < ${cutoff} LIMIT 250
+    )`;
+    const [vector] = await prisma.$queryRaw`SELECT to_regclass('public."CopilotEmbedding"') IS NOT NULL AS ready`;
+    if (vector.ready) await prisma.$executeRaw`DELETE FROM "CopilotEmbedding" WHERE "sourceKey" IN (
+      SELECT "sourceKey" FROM "CopilotEmbedding" WHERE "indexedAt" < now() - interval '30 days'
+      ORDER BY "indexedAt" LIMIT 250
+    )`;
+  } catch { telemetry.event('copilot.maintenance_unavailable', 'warn'); }
+}
 let githubTimer;
 let githubTask;
 async function recoverQueuedDeployments() {
@@ -1034,12 +1056,13 @@ scheduleGitHubWork();
 function scheduleRecovery() {
   if (stopping) return;
   recoveryTimer = setTimeout(() => {
-    recoveryTask = recoverQueuedDeployments()
+    recoveryTask = recoverQueuedDeployments().then(maintainCopilot)
       .catch(error => console.error('Deployment queue recovery:', cleanLogs(error.message)))
       .finally(scheduleRecovery);
   }, 5000);
 }
 scheduleRecovery();
+const stopSamples = startSamples({ prisma, docker, redis, testRun, telemetry });
 
 worker.on('completed', (job, returnvalue) => {
   telemetry.metrics()?.jobs.inc({ event: 'completed' });
@@ -1072,6 +1095,7 @@ worker.on('error', () => {
 const gracefulShutdown = async (signal) => {
   console.log(`\n🛑 Received ${signal}. Shutting down gracefully...`);
   stopping = true;
+  stopSamples();
   metricsServer?.close();
   clearTimeout(recoveryTimer);
   clearTimeout(githubTimer);

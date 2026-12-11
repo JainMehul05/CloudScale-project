@@ -44,7 +44,7 @@ services:
     cpus: 0.20
     command: ["--config.file=/etc/alertmanager/cloudscale.yml", "--storage.path=/alertmanager", "--data.retention=24h", "--cluster.listen-address="]
     volumes:
-      - ./infra/observability/alertmanager.yml:/etc/alertmanager/cloudscale.yml:ro
+      - ${CLOUDSCALE_ALERTMANAGER_CONFIG:-./infra/observability/alertmanager.yml}:/etc/alertmanager/cloudscale.yml:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/ready"]
       interval: 10s

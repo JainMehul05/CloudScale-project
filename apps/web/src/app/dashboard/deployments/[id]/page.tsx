@@ -391,6 +391,9 @@ export default function DeploymentDetailPage() {
               </div>
               
               <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <Link className="rounded-md border border-white/20 px-3 py-2 text-sm hover:underline" href={`/dashboard/deployments/${deployment.id}/copilot`}>
+                  {deployment.status === "FAILED" ? "Analyze failure" : "Copilot"}
+                </Link>
                 {deployment.liveUrl && (
                   <ActionButton
                     variant="default"

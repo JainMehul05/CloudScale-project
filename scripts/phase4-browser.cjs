@@ -176,6 +176,7 @@ async function main() {
           ['/dashboard', 'dashboard'], ['/dashboard/projects', 'projects'], ['/dashboard/projects/new', 'new-project'],
           ['/dashboard/projects/' + projectId, 'project-detail'], ['/dashboard/projects/' + projectId + '/settings', 'project-settings'],
           ['/dashboard/deployments', 'deployments'], ['/dashboard/deployments/' + deployment, 'deployment-detail'],
+          ['/dashboard/deployments/' + deployment + '/copilot', 'copilot-disabled'],
           ['/dashboard/settings', 'account-settings'], ['/dashboard/monitoring', 'monitoring'], ['/dashboard/logs', 'logs'],
         ];
         const checks = [];
@@ -187,6 +188,11 @@ async function main() {
           await navigate(route);
           await waitFor(() => evaluate(`location.pathname === ${JSON.stringify(route)} && Boolean(document.querySelector('main')) && Boolean(document.querySelector('header h1')) && ![...document.querySelectorAll('main [aria-busy=true],main [role=status]')].some(x=>x.textContent.trim().startsWith('Loading'))`), name + ' rendered');
           if (axe) await evaluate(`(function(){${axe}\n})()`);
+          if (name === 'copilot-disabled') {
+            await waitFor(() => evaluate("document.body.innerText.includes('Local Copilot is disabled on this host.')"), 'disabled Copilot notice');
+            const status = await evaluate(`fetch('/api/copilot', {method:'POST',headers:{'content-type':'application/json'}, body:JSON.stringify({deploymentId:${JSON.stringify(deployment)}, question:'Summarize this release.'})}).then(r=>r.status)`);
+            assert.equal(status, 503);
+          }
           if (name === 'dashboard') {
             await waitFor(() => evaluate("document.querySelector('.workspace-overview-metrics')?.getAttribute('aria-busy') === 'false'"), 'hydrated overview');
             await click('New Project');
