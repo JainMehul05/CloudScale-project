@@ -224,8 +224,8 @@ export function EnvironmentVariableManager({
   const filteredEnvVars = envVars.filter(v => v.environment === activeEnvironment);
 
   return (
-    <div className={cn(componentStyles.card.base, componentStyles.card.hover, componentStyles.card.elevated, "overflow-hidden")}>
-      <div className="p-4 border-b border-white/10 flex items-center justify-between">
+    <div className="atlas-environment">
+      <div className="atlas-environment-header">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500/20 to-violet-500/20 flex items-center justify-center border border-white/10">
             <Key className="w-5 h-5 text-blue-400" />
@@ -235,17 +235,17 @@ export function EnvironmentVariableManager({
             <p className="text-xs text-zinc-500">{filteredEnvVars.length} variable{filteredEnvVars.length !== 1 ? "s" : ""} in {activeEnvironment.toLowerCase()}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 bg-white/5 rounded-lg p-1" role="tablist" aria-label="Environment">
+        <div className="atlas-environment-controls">
+          <div role="group" aria-label="Environment">
             {ENVIRONMENTS.map((env) => (
               <button
                 key={env.value}
-                role="tab"
-                aria-selected={activeEnvironment === env.value}
+                type="button"
+                aria-pressed={activeEnvironment === env.value}
                 aria-label={env.label}
                 onClick={() => { setActiveEnvironment(env.value); setErrors({}); setShowAddForm(false); }}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all",
+                  "flex items-center gap-1.5 rounded-md text-xs font-medium transition-colors",
                   activeEnvironment === env.value
                     ? "text-white bg-white/10"
                     : "text-zinc-400 hover:text-white hover:bg-white/5"
@@ -321,7 +321,7 @@ export function EnvironmentVariableManager({
               initial={{ y: 10 }}
               animate={{ y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="p-4 flex items-center justify-between gap-4 hover:bg-white/[0.02] transition-colors"
+              className="flex flex-wrap items-center justify-between gap-4 p-4 transition-colors hover:bg-white/[0.02]"
             >
               <div className="flex-1 min-w-0 flex items-center gap-3">
                 <div className="w-10 h-10 rounded-lg bg-white/[0.03] flex items-center justify-center border border-white/5 flex-shrink-0">

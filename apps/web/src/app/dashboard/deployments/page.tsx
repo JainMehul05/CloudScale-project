@@ -1,453 +1,102 @@
 "use client";
 
-export const dynamic = "force-dynamic";
-
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { motion, AnimatePresence } from "framer-motion";
-import {
-  Search,
-  Filter,
-  Clock,
-  ArrowRight,
-  CheckCircle2,
-  XCircle,
-  Square,
-  Pause,
-  RotateCcw,
-  Terminal,
-  ExternalLink,
-  ChevronDown,
-  Loader2,
-  Plus,
-} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowDown, ArrowUp, Plus, RotateCw, Search } from "lucide-react";
 import { DashboardLayout } from "@/components/cloudscale/DashboardLayout";
-import { StatsCard, createStatData } from "@/components/cloudscale/StatsCard";
-import { DeploymentCard } from "@/components/cloudscale/DeploymentCard";
-import { DeploymentStatus } from "@/components/cloudscale/StatusBadge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DeploymentLedger, type DeploymentRecord } from "@/components/cloudscale/DeploymentLedger";
 import { Button } from "@/components/ui/button";
-import { cn, componentStyles } from "@/lib/design-system";
 
-interface DeploymentData {
-  id: string;
-  projectId: string;
-  projectName: string;
-  status: DeploymentStatus;
-  createdAt: string;
-  startedAt?: string | null;
-  completedAt?: string | null;
-  failedAt?: string | null;
-  liveUrl?: string | null;
-  deploymentUrl?: string | null;
-  containerId?: string | null;
-  containerName?: string | null;
-  containerPort?: number | null;
-  imageName?: string | null;
-  logs?: string | null;
-}
-
-interface StatsData {
-  totalDeployments: number;
-  successfulDeployments: number;
-  failedDeployments: number;
-  runningDeployments: number;
-  successRate: number;
-}
-
-function DeploymentSkeleton() {
-  return (
-    <div className={cn(componentStyles.card.base, componentStyles.card.hover, componentStyles.card.elevated, "p-5 space-y-4")}>
-      <div className="flex items-center gap-3">
-        <Skeleton className="h-10 w-10 rounded-xl" />
-        <div className="flex-1">
-          <Skeleton className="h-5 w-1/3 rounded" />
-          <Skeleton className="h-4 w-1/4 rounded" />
-        </div>
-        <Skeleton className="h-6 w-24 rounded-full" />
-      </div>
-      <div className="grid grid-cols-2 gap-3 pt-2">
-        <Skeleton className="h-16 w-full rounded-xl" />
-        <Skeleton className="h-16 w-full rounded-xl" />
-      </div>
-    </div>
-  );
-}
-
-function StatsSkeleton() {
-  return (
-    <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "p-5")}>
-      <Skeleton className="h-4 w-1/4 rounded mb-2" />
-      <Skeleton className="h-8 w-1/3 rounded" />
-    </div>
-  );
-}
-
-function EmptyState({ icon: Icon, title, description, actionLabel, onAction, variant = "default" }: {
-  icon: React.ComponentType<{ className?: string }>;
-  title: string;
-  description: string;
-  actionLabel: string;
-  onAction: () => void;
-  variant?: "default" | "centered";
-}) {
-  return (
-    <motion.div
-      initial={{ y: 20 }}
-      animate={{ y: 0 }}
-      className={cn(
-        componentStyles.card.base,
-        componentStyles.card.hover,
-        componentStyles.card.elevated,
-        "p-5 md:p-6 text-center",
-        variant === "centered" && "py-4 md:py-5"
-      )}
-      style={{ minHeight: variant === "centered" ? "240px" : "auto" }}
-    >
-      <motion.div
-        initial={{ scale: 0.8 }}
-        animate={{ scale: 1 }}
-        transition={{ type: "spring", stiffness: 200, delay: 0.1 }}
-        className="w-10 h-10 mx-auto mb-2 rounded-xl flex items-center justify-center border border-white/10"
-        style={{ background: "linear-gradient(135deg, rgba(59,130,246,0.15) 0%, rgba(6,182,212,0.1) 100%)" }}
-      >
-        <Icon className="w-5 h-5 text-blue-400" />
-      </motion.div>
-      <motion.h3
-        initial={{ y: 10 }}
-        animate={{ y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="text-base font-medium text-white mb-1"
-      >
-        {title}
-      </motion.h3>
-      <motion.p
-        initial={{ y: 10 }}
-        animate={{ y: 0 }}
-        transition={{ delay: 0.2 }}
-        className="text-sm text-zinc-500 mb-3 max-w-sm mx-auto leading-relaxed"
-      >
-        {description}
-      </motion.p>
-      <motion.button
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
-        onClick={onAction}
-        className="inline-flex items-center gap-2 bg-gradient-to-b from-blue-500 to-cyan-600 hover:from-blue-400 hover:to-cyan-500 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-[0_0_24px_-6px_rgba(59,130,246,0.4)] transition-all duration-200"
-      >
-        <Plus className="w-4 h-4" />
-        {actionLabel}
-      </motion.button>
-    </motion.div>
-  );
-}
-
-function formatRelativeTime(dateString: string): string {
-  const date = new Date(dateString);
-  const now = new Date();
-  const diff = Math.floor((now.getTime() - date.getTime()) / 1000);
-  if (diff < 60) return `${diff}s ago`;
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
-}
-
-function formatDuration(start?: string | null, end?: string | null): string {
-  if (!start) return "—";
-  const startTime = new Date(start).getTime();
-  const endTime = end ? new Date(end).getTime() : Date.now();
-  const diffMs = endTime - startTime;
-  if (diffMs < 0) return "—";
-  const seconds = Math.floor(diffMs / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = seconds % 60;
-  if (minutes < 60) return `${minutes}m ${remainingSeconds}s`;
-  const hours = Math.floor(minutes / 60);
-  return `${hours}h ${minutes % 60}m`;
-}
+const states = ["RUNNING", "FAILED", "STOPPED", "QUEUED", "VALIDATING", "CLONING", "DETECTING", "BUILDING", "STARTING", "HEALTH_CHECK"];
+const metrics = [
+  ["totalDeployments", "Total releases"],
+  ["runningDeployments", "Running"],
+  ["failedDeployments", "Failed"],
+  ["successRate", "Success rate"],
+] as const;
+type Totals = Partial<Record<typeof metrics[number][0], number>>;
+type Sort = "createdAt" | "projectName" | "status";
 
 export default function DeploymentsPage() {
-  const [deployments, setDeployments] = useState<DeploymentData[]>([]);
-  const [stats, setStats] = useState<StatsData | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isStatsLoading, setIsStatsLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<DeploymentStatus | "all">("all");
-  const [sortBy, setSortBy] = useState<"createdAt" | "status" | "projectName">("createdAt");
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const mountedRef = useRef(true);
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  const [records, setRecords] = useState<DeploymentRecord[]>();
+  const [totals, setTotals] = useState<Totals>();
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState<Sort>("createdAt");
+  const [ascending, setAscending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   const router = useRouter();
 
-  const fetchDeployments = useCallback(async () => {
-    if (!mountedRef.current) return;
-
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    try {
-      if (mountedRef.current) setIsLoading(true);
-      const res = await fetch("/api/deployments", {
-        cache: "no-store",
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        if (res.status === 401) {
-          if (mountedRef.current) router.push("/auth/signin?callbackUrl=/dashboard/deployments");
-          return;
-        }
-        throw new Error("Failed to fetch deployments");
-      }
-      const allDeployments: DeploymentData[] = await res.json();
-      if (mountedRef.current && !controller.signal.aborted) {
-        setDeployments(allDeployments);
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") return;
-      if (!mountedRef.current) return;
-      console.error("Failed to fetch deployments:", error);
-    } finally {
-      if (mountedRef.current && abortControllerRef.current === controller) {
-        setIsLoading(false);
-      }
-    }
-  }, [router]);
-
-  const fetchStats = useCallback(async () => {
-    if (!mountedRef.current) return;
-
-    try {
-      if (mountedRef.current) setIsStatsLoading(true);
-      const res = await fetch("/api/projects/stats", { cache: "no-store" });
-      if (!res.ok) {
-        if (res.status === 401) {
-          if (mountedRef.current) router.push("/auth/signin?callbackUrl=/dashboard/deployments");
-          return;
-        }
-        throw new Error("Failed to fetch stats");
-      }
-      const data = await res.json();
-      if (mountedRef.current) {
-        setStats({
-          totalDeployments: data.totalDeployments || 0,
-          successfulDeployments: data.successfulDeployments || 0,
-          failedDeployments: data.failedDeployments || 0,
-          runningDeployments: data.runningDeployments || 0,
-          successRate: data.successRate || 0,
-        });
-      }
-    } catch (error) {
-      if (!mountedRef.current) return;
-      console.error("Failed to fetch stats:", error);
-    } finally {
-      if (mountedRef.current) {
-        setIsStatsLoading(false);
-      }
-    }
-  }, [router]);
-
   useEffect(() => {
-    mountedRef.current = true;
-    const init = () => {
-      fetchDeployments();
-      fetchStats();
-    };
-    setTimeout(init, 0);
-
-    intervalRef.current = setInterval(() => {
-      fetchDeployments();
-      fetchStats();
-    }, 10000);
-
-    return () => {
-      mountedRef.current = false;
-      if (intervalRef.current) clearInterval(intervalRef.current);
-      if (abortControllerRef.current) abortControllerRef.current.abort();
-    };
-  }, [fetchDeployments, fetchStats]);
-
-  const filteredDeployments = useMemo(() => {
-    let result = [...deployments];
-
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      result = result.filter(
-        (d) =>
-          d.projectName.toLowerCase().includes(query) ||
-          d.id.toLowerCase().includes(query)
-      );
+    const abort = new AbortController();
+    let inFlight = false;
+    async function read() {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        const [deployments, statistics] = await Promise.all(
+          ["/api/deployments", "/api/projects/stats"].map(path => fetch(path, { cache:"no-store", signal: abort.signal })),
+        );
+        if (deployments.status === 401) { router.push("/auth/signin?callbackUrl=/dashboard/deployments"); return; }
+        if (!deployments.ok) throw new Error("deployments unavailable");
+        const data: DeploymentRecord[] = await deployments.json();
+        if (abort.signal.aborted) return;
+        setRecords(data);
+        setFailed(false);
+        if (statistics.ok) setTotals(await statistics.json());
+      } catch {
+        if (!abort.signal.aborted) setFailed(true);
+      } finally { inFlight = false; }
     }
+    void read();
+    const timer = setInterval(read, 10000);
+    return () => { clearInterval(timer); abort.abort(); };
+  }, [refresh, router]);
 
-    if (statusFilter !== "all") {
-      result = result.filter((d) => d.status === statusFilter);
-    }
+  const terms = search.trim().toLowerCase();
+  const results = records?.filter(record => (!filter || record.status === filter) && (!terms ||
+    [record.projectName, record.id, record.commitSha, record.gitRef].some(value => value?.toLowerCase().includes(terms))))
+    .sort((a, b) => a[sort].localeCompare(b[sort]) * (ascending ? 1 : -1));
 
-    result.sort((a, b) => {
-      const aVal = a[sortBy];
-      const bVal = b[sortBy];
-      if (aVal < bVal) return sortOrder === "asc" ? -1 : 1;
-      if (aVal > bVal) return sortOrder === "asc" ? 1 : -1;
-      return 0;
-    });
-
-    return result;
-  }, [deployments, searchQuery, statusFilter, sortBy, sortOrder]);
-
-  const handleSort = (field: "createdAt" | "status" | "projectName") => {
-    if (sortBy === field) {
-      setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
-    } else {
-      setSortBy(field);
-      setSortOrder("desc");
-    }
-  };
-
-  const statusOptions = ["all", "RUNNING", "BUILDING", "FAILED", "STOPPED", "QUEUED", "VALIDATING", "CLONING", "DETECTING", "STARTING", "HEALTH_CHECK"] as const;
-
-  return (
-    <DashboardLayout
-      title="Deployments"
-      description="View and manage all your deployments across projects."
-    >
-      <div className="space-y-6">
-        {/* Stats */}
-        <motion.div
-          initial={{ y: 20 }}
-          animate={{ y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4"
-        >
-          {isStatsLoading ? (
-            <>
-              {[1, 2, 3, 4, 5].map((i) => <StatsSkeleton key={i} />)}
-            </>
-          ) : stats ? (
-            <>
-              <StatsCard stats={[createStatData("Total", stats.totalDeployments, { variant: "deployments" })]} columns={1} gap="md" variant="default" />
-              <StatsCard stats={[createStatData("Running", stats.runningDeployments, { variant: "running" })]} columns={1} gap="md" variant="default" />
-              <StatsCard stats={[createStatData("Successful", stats.successfulDeployments, { variant: "running", trend: stats.successfulDeployments > 0 ? "up" : "neutral" })]} columns={1} gap="md" variant="default" />
-              <StatsCard stats={[createStatData("Failed", stats.failedDeployments, { variant: "failed" })]} columns={1} gap="md" variant="default" />
-              <StatsCard stats={[createStatData("Success Rate", `${stats.successRate}%`, { variant: "success-rate", trend: stats.successRate > 80 ? "up" : stats.successRate > 50 ? "neutral" : "down" })]} columns={1} gap="md" variant="default" />
-            </>
-          ) : (
-            <>
-              {[1, 2, 3, 4, 5].map((i) => <StatsSkeleton key={i} />)}
-            </>
-          )}
-        </motion.div>
-
-        {/* Filters & Search */}
-        <motion.div
-          initial={{ y: 20 }}
-          animate={{ y: 0 }}
-          transition={{ duration: 0.4, delay: 0.1 }}
-          className={cn(componentStyles.card.base, componentStyles.card.elevated, "p-4")}
-        >
-          <div className="flex flex-col sm:flex-row gap-4">
-            <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
-              <input
-                type="search"
-                placeholder="Search deployments..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className={cn(componentStyles.input.base, "pl-9 pr-4")}
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Filter deployments by status"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-                className="bg-[#171613] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 appearance-none min-w-[140px]"
-              >
-                {statusOptions.map((status) => (
-                  <option key={status} value={status}>
-                    {status === "all" ? "All Statuses" : status}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Sort deployments by"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="bg-[#171613] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 appearance-none min-w-[140px]"
-              >
-                <option value="createdAt">Created Date</option>
-                <option value="projectName">Project</option>
-                <option value="status">Status</option>
-              </select>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"))}
-                className="text-zinc-400 hover:text-white"
-                aria-label={sortOrder === "asc" ? "Sort descending" : "Sort ascending"}
-              >
-                <ChevronDown className={cn("w-4 h-4", sortOrder === "asc" ? "rotate-180" : "")} />
-              </Button>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Deployments List */}
-        <motion.div
-          initial={{ y: 20 }}
-          animate={{ y: 0 }}
-          transition={{ duration: 0.4, delay: 0.2 }}
-        >
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-semibold tracking-tight text-white">
-              {filteredDeployments.length} of {deployments.length} deployment{deployments.length !== 1 ? "s" : ""}
-            </h2>
-            <Link
-              href="/dashboard/projects/new"
-              className={cn("inline-flex items-center gap-2", componentStyles.button.primary)}
-            >
-              <Plus className="h-4 w-4" />
-              New Project
-            </Link>
-          </div>
-
-          {isLoading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" aria-busy="true" aria-label="Loading deployments">
-              {[1, 2, 3].map((i) => <DeploymentSkeleton key={i} />)}
-            </div>
-          ) : filteredDeployments.length === 0 ? (
-            <EmptyState
-              icon={Terminal}
-              title={searchQuery || statusFilter !== "all" ? "No matching deployments" : "No deployments yet"}
-              description={searchQuery || statusFilter !== "all"
-                ? "Try adjusting your search or filters"
-                : "Your deployments will appear here once you create a project and deploy."}
-              actionLabel="Create Project"
-              onAction={() => router.push("/dashboard/projects/new")}
-              variant="centered"
-            />
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" role="list" aria-label="Deployments">
-              {filteredDeployments.map((deployment) => (
-                <DeploymentCard
-                  key={deployment.id}
-                  deployment={deployment}
-                  variant="default"
-                  showActions
-                  onViewLogs={(id) => router.push(`/dashboard/deployments/${id}`)}
-                  onRetry={(id) => router.push(`/dashboard/deployments/${id}?retry=true`)}
-                  onStop={(id) => router.push(`/dashboard/deployments/${id}?stop=true`)}
-                  onOpenLive={(url) => window.open(url, "_blank")}
-                />
-              ))}
-            </div>
-          )}
-        </motion.div>
-      </div>
-    </DashboardLayout>
-  );
+  return <DashboardLayout title="Deployments" description="Release history across your projects">
+    <div className="atlas-release-index">
+      <section className="atlas-release-overview" aria-labelledby="release-index-heading">
+        <div className="atlas-release-index-heading">
+          <div><h2 id="release-index-heading">Release history</h2><p>Find a revision, inspect its logs, or manage its workload.</p></div>
+          <Link href="/dashboard/projects/new" className="atlas-ui-action"><Plus size={16} aria-hidden="true" /> New Project</Link>
+        </div>
+        <dl className="workspace-overview-metrics" aria-label="Deployment totals">
+          {metrics.map(([key, label]) => <div key={key}><dt>{label}</dt>
+            <dd>{totals?.[key] == null ? "—" : key === "successRate" ? `${totals[key]}%` : totals[key]}</dd>
+          </div>)}
+        </dl>
+      </section>
+      <section aria-label="Deployment history">
+        <div className="atlas-release-filters">
+          <label><Search size={16} aria-hidden="true" /><span className="sr-only">Search deployments</span>
+            <input type="search" placeholder="Search by project, branch or revision" value={search} onChange={event => setSearch(event.target.value)} />
+          </label>
+          <select aria-label="Filter deployments by status" value={filter} onChange={event => setFilter(event.target.value)}>
+            <option value="">All statuses</option>
+            {states.map(state => <option key={state} value={state}>{state.replaceAll("_"," ")}</option>)}
+          </select>
+          <select aria-label="Sort deployments by" value={sort} onChange={event => setSort(event.target.value as Sort)}>
+            <option value="createdAt">Created date</option><option value="projectName">Project</option><option value="status">Status</option>
+          </select>
+          <Button variant="outline" aria-label={ascending ? "Sort descending" : "Sort ascending"} onClick={() => setAscending(!ascending)}>
+            {ascending ? <ArrowUp size={15} aria-hidden="true" /> : <ArrowDown size={15} aria-hidden="true" />}
+          </Button>
+        </div>
+        {failed && <div className="workspace-ledger-message" role="status"><span>Could not refresh the release history.</span>
+          <button type="button" onClick={() => setRefresh(n => n + 1)}><RotateCw size={15} aria-hidden="true" /> Retry</button></div>}
+        {results ? <>
+          <p className="atlas-release-count">{results.length} of {records?.length} recorded deployments</p>
+          {results.length ? <DeploymentLedger records={results} /> :
+            <div className="workspace-ledger-message">{records?.length ? "No deployments match these filters." : "Create a project to see its first deployment here."}</div>}
+        </> : !failed && <p className="workspace-ledger-message" role="status">Loading deployments…</p>}
+      </section>
+    </div>
+  </DashboardLayout>;
 }

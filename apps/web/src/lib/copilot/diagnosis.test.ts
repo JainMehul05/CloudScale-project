@@ -22,6 +22,20 @@ describe("Copilot trust boundaries", () => {
     ]) expect(() => validateAnswer(value, evidence, redact)).toThrow();
   });
 
+  it("preserves the exact Docker parser observation independently of model uncertainty", () => {
+    const evidence = assembleEvidence([{ id: "worker", title: "FAILED · 2026-12-11T18:58:52Z", kind: "log",
+      text: "Job failed: BUILDING failed: (HTTP code 400) unexpected - dockerfile parse error on line 2: unknown instruction: INVALID_FIXTURE_INSTRUCTION \nBuild logs:" }]);
+    const uncertain = { summary: "The intended replacement is unknown", certainty: "insufficient", findings: [],
+      nextSteps: [], missing: ["Surrounding Dockerfile"] };
+    const answer = validateAnswer(uncertain, evidence, redact);
+    expect(answer.confirmedDockerError).toEqual({ line: 2, instruction: "INVALID_FIXTURE_INSTRUCTION", citation: "E1" });
+    expect(answer.diagnosis.certainty).toBe("insufficient");
+    expect(answer.sources).toEqual(evidence);
+    expect(validateAnswer(uncertain, [{ ...evidence[0], title: "RUNNING" }], redact).confirmedDockerError).toBeUndefined();
+    expect(validateAnswer(uncertain, [{ ...evidence[0], kind: "runbook" }], redact).confirmedDockerError).toBeUndefined();
+    expect(() => validateAnswer({ ...uncertain, confirmedDockerError: answer.confirmedDockerError }, evidence, redact)).toThrow();
+  });
+
   it("limits UTF-8 context, omits unsafe links and never passes a destination into the prompt", () => {
     const items = Array.from({ length: 30 }, (_, i) => ({
       id: String(i), title: "①".repeat(96), text: "雪".repeat(3000), kind: "log", href: "https://invalid.example",

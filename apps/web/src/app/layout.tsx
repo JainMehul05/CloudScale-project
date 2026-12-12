@@ -3,9 +3,9 @@ import "./globals.css";
 
 
 export const metadata: Metadata = {
-  title: { default: "CloudScale | From source to service", template: "%s | CloudScale" },
+  title: { default: "CloudScale | Deploy on your terms", template: "%s | CloudScale" },
   description:
-    "Deploy GitHub repositories as Docker workloads on infrastructure you control. Monitor releases, stream logs, and manage your deployments in CloudScale.",
+    "Self-host GitHub-to-Docker deployments, monitor releases, investigate failures with your local AI Copilot, and approve eligible rollbacks in CloudScale.",
   icons: {
     icon: "/favicon.svg",
   },

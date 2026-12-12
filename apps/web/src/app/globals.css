@@ -1,33 +1,39 @@
 @import "tailwindcss";
 @import "./release.css";
 @import "./workspace.css";
+@import "./atlas.css";
+@import "./operator-atlas.css";
+@import "./monitoring-atlas.css";
+@import "./copilot-workspace.css";
+@import "./projects-atlas.css";
 
 :root {
-  --background: #171713;
-  --foreground: #f2efe5;
+  --background: #080d16;
+  --foreground: #ecf4fe;
   --font-body: "CloudScale Grotesk", system-ui, sans-serif;
   --font-display: var(--font-body);
   --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
-  --ink-text: #f2efe5;
-  --signal: #ff8b62;
-  --focus: #ffad8d;
+  --ink-text: #ecf4fe;
+  --signal: #9bdcff;
+  --focus: #b0e6ff;
+  --incident: #ff9b91;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-primary: var(--signal);
-  --color-primary-foreground: #21170f;
-  --color-secondary: #352a22;
-  --color-secondary-foreground: #fff0e1;
-  --color-muted: #332b23;
-  --color-muted-foreground: #bfb5a5;
-  --color-border: #64574c;
-  --color-input: #504439;
+  --color-primary-foreground: #0a1a25;
+  --color-secondary: #1a2a3e;
+  --color-secondary-foreground: #deebf8;
+  --color-muted: #172637;
+  --color-muted-foreground: #aabed2;
+  --color-border: #3c5369;
+  --color-input: #40576d;
   --color-ring: var(--focus);
-  --color-popover: #2a2721;
+  --color-popover: #142338;
   --color-popover-foreground: var(--ink-text);
-  --color-card: #23211c;
+  --color-card: #101c2c;
   --color-card-foreground: var(--ink-text);
   --color-destructive: #ff9d89;
   --font-sans: var(--font-body);
@@ -52,8 +58,8 @@ body {
 }
 
 ::selection {
-  background: #ff8b62;
-  color: #211a15;
+  background: #9bdcff;
+  color: #0a1a25;
 }
 
 :focus-visible {

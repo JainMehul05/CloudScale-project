@@ -25,7 +25,7 @@ export function DeploymentLedger({ records }: { records: DeploymentRecord[] }) {
   return (
     <div className="workspace-ledger-frame">
       <table className="workspace-ledger" role="table">
-        <caption className="sr-only">Recent deployments, newest first</caption>
+        <caption className="sr-only">Deployment records</caption>
         <thead role="rowgroup"><tr role="row">
           <th scope="col" role="columnheader">Project and revision</th>
           <th scope="col" role="columnheader">Status</th>

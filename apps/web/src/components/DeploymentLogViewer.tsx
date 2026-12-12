@@ -1,415 +1,171 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { 
-  Loader2, XCircle, WifiOff, TerminalSquare, 
-  Pause, Play, Copy, Trash2, Download, Maximize2, Minimize2,
-  ChevronDown, X
-} from "lucide-react";
-import { cn, componentStyles } from "@/lib/design-system";
-import { useReducedMotion } from "@/hooks/useMousePosition";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDownToLine, Copy, Download, Eraser, Maximize2, Minimize2, Pause, Play, RotateCw, Search, Terminal } from "lucide-react";
+import { mergeLogs, normalizeLog, type DeploymentLogEntry } from "@/lib/deployment-log";
 
-interface DeploymentLogViewerProps {
+type Props = {
   deploymentId: string;
   initialLogs?: string;
+  archived?: boolean;
+  onLogs?: (entries: DeploymentLogEntry[]) => void;
+};
+type Connection = "connecting" | "live" | "archived" | "reconnecting" | "unavailable" | "denied";
+
+function severity(entry: DeploymentLogEntry) {
+  if (entry.stage === "FAILED" || /\b(error|failed|exception)\b/i.test(entry.message)) return "error";
+  if (/\bwarn(?:ing)?\b/i.test(entry.message)) return "warning";
+  return "info";
 }
 
-interface LogLine {
-  id: number;
-  content: string;
-  timestamp?: string;
-  type?: "stdout" | "stderr" | "system" | "error";
+function parseHistory(value: unknown) {
+  if (!value || typeof value !== "object" || !("logs" in value) || !Array.isArray(value.logs)) return null;
+  return value.logs.flatMap(item => normalizeLog(item) ?? []).slice(-400);
 }
 
-export function DeploymentLogViewer({
-  deploymentId,
-  initialLogs,
-}: DeploymentLogViewerProps) {
-  const [logs, setLogs] = useState<LogLine[]>([]);
-  const [connectionStatus, setConnectionStatus] = useState<
-    "connecting" | "connected" | "disconnected" | "error"
-  >("connecting");
-  const [error, setError] = useState<string | null>(null);
-  const [autoScroll, setAutoScroll] = useState(true);
-  const [showTimestamps, setShowTimestamps] = useState(false);
-  const [filterLevel, setFilterLevel] = useState<"all" | "stdout" | "stderr" | "error">("all");
-  const [isExpanded, setIsExpanded] = useState(false);
-  
-  const reducedMotion = useReducedMotion();
-  
-  const eventSourceRef = useRef<EventSource | null>(null);
-  const logContainerRef = useRef<HTMLDivElement>(null);
-  const isMountedRef = useRef(true);
-  const lineIdRef = useRef(0);
-  const pendingLogsRef = useRef<string[]>([]);
-  const flushTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  const detectLogType = (line: string): LogLine["type"] => {
-    const lower = line.toLowerCase();
-    if (lower.includes("error") || lower.includes("fail") || lower.includes("exception")) return "error";
-    if (lower.includes("warn")) return "stderr";
-    return "stdout";
-  };
-
-  // Initialize with historical logs
-  useEffect(() => {
-    if (initialLogs) {
-      const lines = initialLogs.split("\n").filter(Boolean);
-      const parsedLogs: LogLine[] = lines.map((line) => ({
-        id: lineIdRef.current++,
-        content: line,
-        type: detectLogType(line),
-      }));
-      setLogs(parsedLogs);
-    }
-  }, [initialLogs]);
-
-  const flushPendingLogs = useCallback(() => {
-    if (pendingLogsRef.current.length > 0 && isMountedRef.current) {
-      const newLogs: LogLine[] = pendingLogsRef.current.map((line) => ({
-        id: lineIdRef.current++,
-        content: line,
-        timestamp: new Date().toISOString(),
-        type: detectLogType(line),
-      }));
-      setLogs((prev) => [...prev, ...newLogs]);
-      pendingLogsRef.current = [];
-    }
-  }, []);
-
-  const addLogBatch = useCallback((lines: string[]) => {
-    pendingLogsRef.current.push(...lines);
-    if (flushTimeoutRef.current) clearTimeout(flushTimeoutRef.current);
-    flushTimeoutRef.current = setTimeout(flushPendingLogs, 50);
-  }, [flushPendingLogs]);
+export function DeploymentLogViewer({ deploymentId, initialLogs, archived = false, onLogs }: Props) {
+  const [logs, setLogs] = useState<DeploymentLogEntry[]>(() => initialLogs?.split("\n").filter(Boolean).slice(-250).map(message => ({ message })) ?? []);
+  const [connection, setConnection] = useState<Connection>("connecting");
+  const [attempt, setAttempt] = useState(0);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [follow, setFollow] = useState(true);
+  const [expanded, setExpanded] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
+  const output = useRef<HTMLDivElement>(null);
+  const base = `/api/deployments/${encodeURIComponent(deploymentId)}/logs`;
 
   useEffect(() => {
-    isMountedRef.current = true;
+    const cancellation = new AbortController();
+    let snapshot: Promise<void> | undefined;
+    let lastSnapshot = 0;
+    let eventStream: EventSource | undefined;
+    let pending: DeploymentLogEntry[] = [];
+    let batch: ReturnType<typeof setTimeout> | undefined;
+    queueMicrotask(() => { if (!cancellation.signal.aborted) setConnection("connecting"); });
 
-    const eventSource = new EventSource(`/api/deployments/${deploymentId}/logs`);
-    eventSourceRef.current = eventSource;
-
-    eventSource.onopen = () => {
-      if (isMountedRef.current) {
-        setConnectionStatus("connected");
-        setError(null);
-      }
-    };
-
-    eventSource.addEventListener("historical", (event) => {
-      if (isMountedRef.current && event.data) {
-        pendingLogsRef.current = [];
-        setLogs([]);
+    function readSaved(reportStatus: boolean) {
+      if (snapshot || Date.now() - lastSnapshot < 2500) return;
+      lastSnapshot = Date.now();
+      snapshot = (async () => {
         try {
-          const parsed = JSON.parse(event.data);
-          if (parsed.logs && Array.isArray(parsed.logs)) {
-            addLogBatch(parsed.logs.map((l: { message: string }) => l.message));
-          } else {
-            const lines = event.data.split("\n").filter(Boolean);
-            addLogBatch(lines);
+          const response = await fetch(base + "?view=history", { signal: cancellation.signal, cache: "no-store" });
+          if ([401, 403, 404].includes(response.status)) {
+            eventStream?.close();
+            setLogs([]);
+            setConnection("denied");
+            return;
           }
+          if (!response.ok) throw new Error("history unavailable");
+          const entries = parseHistory(await response.json());
+          if (!entries) throw new Error("invalid history");
+          if (cancellation.signal.aborted) return;
+          if (archived) setLogs(entries);
+          else setLogs(current => mergeLogs(entries, current.filter(item => item.id && !item.id.startsWith("archive-"))));
+          if (reportStatus) setConnection(archived ? "archived" : "reconnecting");
         } catch {
-          const lines = event.data.split("\n").filter(Boolean);
-          addLogBatch(lines);
-        }
-      }
-    });
-
-    eventSource.addEventListener("connected", (event) => {
-      if (isMountedRef.current) {
-        console.log("SSE connected:", event.data);
-      }
-    });
-
-    eventSource.onmessage = (event) => {
-      if (isMountedRef.current && event.data) {
-        try {
-          const parsed = JSON.parse(event.data);
-          if (parsed.message) {
-            addLogBatch([parsed.message]);
-          } else {
-            addLogBatch([event.data]);
-          }
-        } catch {
-          addLogBatch([event.data]);
-        }
-      }
-    };
-
-    eventSource.addEventListener("progress", (event) => {
-      if (isMountedRef.current && event.data) {
-        try {
-          const parsed = JSON.parse(event.data);
-          if (parsed.message) {
-            addLogBatch([parsed.message]);
-          }
-        } catch {
-          // Ignore parse errors
-        }
-      }
-    });
-
-    eventSource.onerror = () => {
-      if (isMountedRef.current) {
-        setConnectionStatus("error");
-        setError("Connection lost. Attempting to reconnect...");
-      }
-    };
-
-    return () => {
-      isMountedRef.current = false;
-      if (flushTimeoutRef.current) clearTimeout(flushTimeoutRef.current);
-      eventSource.close();
-      eventSourceRef.current = null;
-    };
-  }, [deploymentId, addLogBatch]);
-
-  // Auto-scroll effect
-  useEffect(() => {
-    if (autoScroll && logContainerRef.current) {
-      logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
+          if (!cancellation.signal.aborted && reportStatus) setConnection("unavailable");
+        } finally { snapshot = undefined; }
+      })();
     }
-  }, [logs, autoScroll]);
 
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      if (flushTimeoutRef.current) clearTimeout(flushTimeoutRef.current);
-    };
-  }, []);
-
-  const filteredLogs = logs.filter((log) => {
-    if (filterLevel === "all") return true;
-    return log.type === filterLevel;
-  });
-
-  const clearLogs = () => {
-    setLogs([]);
-    lineIdRef.current = 0;
-  };
-
-  const copyLogs = async () => {
-    const text = filteredLogs.map((log) => log.content).join("\n");
-    await navigator.clipboard.writeText(text);
-  };
-
-  const downloadLogs = () => {
-    const text = filteredLogs.map((log) => log.content).join("\n");
-    const blob = new Blob([text], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `deployment-${deploymentId.slice(0, 8)}-logs.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const getStatusConfig = () => {
-    switch (connectionStatus) {
-      case "connecting":
-        return { icon: <Loader2 className="w-3 h-3 animate-spin" />, text: "Connecting...", color: "text-amber-400", bg: "bg-amber-500/10" };
-      case "connected":
-        return { icon: <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />, text: "Live", color: "text-emerald-400", bg: "bg-emerald-500/10" };
-      case "disconnected":
-        return { icon: <WifiOff className="w-3 h-3" />, text: "Disconnected", color: "text-zinc-500", bg: "bg-zinc-500/10" };
-      case "error":
-        return { icon: <XCircle className="w-3 h-3" />, text: "Error", color: "text-red-400", bg: "bg-red-500/10" };
-    }
-  };
-
-  const statusConfig = getStatusConfig();
-
-  const motionProps = reducedMotion
-    ? { initial: false, animate: undefined, exit: undefined }
-    : {
-        initial: { y: 8 },
-        animate: { y: 0 },
+    if (archived) readSaved(true);
+    else {
+      eventStream = new EventSource(base);
+      eventStream.onopen = () => setConnection("live");
+      eventStream.addEventListener("historical", event => {
+        try {
+          const entries = parseHistory(JSON.parse(event.data));
+          if (entries) setLogs(entries);
+        } catch { readSaved(false); }
+      });
+      eventStream.onmessage = event => {
+        try {
+          const entry = normalizeLog(JSON.parse(event.data));
+          if (!entry) return;
+          pending.push(entry);
+          if (pending.length > 400) pending = pending.slice(-400);
+          if (batch) return;
+          batch = setTimeout(() => {
+            const lines = pending;
+            pending = [];
+            batch = undefined;
+            if (!cancellation.signal.aborted) setLogs(current => mergeLogs(current, lines));
+          }, 45);
+        } catch { /* Ignore malformed worker events. */ }
       };
+      eventStream.onerror = () => { setConnection("reconnecting"); readSaved(false); };
+    }
 
-  return (
-    <motion.div
-      {...motionProps}
-      className={cn(
-        componentStyles.card.base,
-        componentStyles.card.hover,
-        componentStyles.card.elevated,
-        "flex flex-col overflow-hidden",
-        isExpanded ? "fixed inset-4 z-50 h-[calc(100dvh-2rem)] max-w-none" : "h-[500px] w-full"
-      )}
-    >
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-white/[0.02] p-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500/20 to-violet-500/20 flex items-center justify-center border border-white/10">
-            <TerminalSquare className="w-5 h-5 text-blue-400" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="font-semibold text-white">Deployment Logs</h3>
-            <p className="wrap-anywhere font-mono text-xs text-zinc-500">{deploymentId}</p>
-          </div>
-        </div>
+    return () => {
+      cancellation.abort();
+      eventStream?.close();
+      clearTimeout(batch);
+    };
+  }, [archived, attempt, base]);
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Connection Status */}
-          <span className={cn("flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-full", statusConfig.color, statusConfig.bg)}>
-            {statusConfig.icon}
-            {statusConfig.text}
-          </span>
+  useEffect(() => onLogs?.(logs), [logs, onLogs]);
+  useEffect(() => {
+    if (follow && output.current) output.current.scrollTop = output.current.scrollHeight;
+  }, [follow, logs]);
 
-          {/* Filter */}
-          <select
-            value={filterLevel}
-            onChange={(e) => setFilterLevel(e.target.value as typeof filterLevel)}
-            className="rounded-lg border border-border bg-[#171613] px-2 py-1 text-xs text-white"
-            aria-label="Filter logs"
-          >
-            <option value="all">All</option>
-            <option value="stdout">Output</option>
-            <option value="stderr">Warnings</option>
-            <option value="error">Errors</option>
-          </select>
+  const match = search.trim().toLowerCase();
+  const filtered = logs.filter(entry => (!match || [entry.message, entry.stage || "", entry.traceId || ""].some(value => value.toLowerCase().includes(match))) &&
+    (filter === "all" || severity(entry) === filter));
+  const text = () => filtered.map(entry => [entry.timestamp, entry.stage, entry.message].filter(Boolean).join(" ")).join("\n");
+  const connectionLabels: Record<Connection, string> = {
+    archived: "Saved history", live: "Live", connecting: archived ? "Loading history" : "Connecting",
+    reconnecting: "Reconnecting", unavailable: "History unavailable", denied: "Access unavailable",
+  };
+  const notice = connection === "reconnecting" ? "Live connection interrupted. Saved entries remain visible while CloudScale reconnects." :
+    connection === "unavailable" ? "Saved logs could not be loaded. Retry to fetch them again." :
+    connection === "denied" ? "This session cannot access these deployment logs." : "";
+  const empty = logs.length ? "No log entries match these filters." :
+    connection === "connecting" ? "Loading deployment logs…" :
+    connection === "reconnecting" ? "Saved entries will appear here if available." :
+    connection === "denied" || connection === "unavailable" ? "" : "No log entries have been recorded.";
 
-          {/* Timestamps Toggle */}
-          <button
-            onClick={() => setShowTimestamps(!showTimestamps)}
-            className={cn("p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-colors", showTimestamps && "text-blue-400 bg-blue-500/10")}
-            aria-label={showTimestamps ? "Hide timestamps" : "Show timestamps"}
-            aria-pressed={showTimestamps}
-          >
-            <ChevronDown className="w-4 h-4" />
-          </button>
-
-          {/* Auto-scroll Toggle */}
-          <button
-            onClick={() => setAutoScroll(!autoScroll)}
-            className={cn("p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-colors flex items-center gap-1", autoScroll ? "text-emerald-400" : "text-amber-400")}
-            aria-label={autoScroll ? "Disable auto-scroll" : "Enable auto-scroll"}
-            aria-pressed={autoScroll}
-          >
-            {autoScroll ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-            <span className="hidden sm:inline text-xs">Auto</span>
-          </button>
-
-          {/* Actions */}
-          <button onClick={copyLogs} className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-colors" aria-label="Copy logs">
-            <Copy className="w-4 h-4" />
-          </button>
-          <button onClick={downloadLogs} className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-colors" aria-label="Download logs">
-            <Download className="w-4 h-4" />
-          </button>
-          <button onClick={clearLogs} className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors" aria-label="Clear logs">
-            <Trash2 className="w-4 h-4" />
-          </button>
-          <button onClick={() => setIsExpanded(!isExpanded)} className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition-colors" aria-label={isExpanded ? "Minimize" : "Maximize"}>
-            {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-          </button>
-        </div>
+  return <section className="atlas-terminal" aria-label="Deployment logs" data-expanded={expanded}>
+    <div className="atlas-terminal-bar">
+      <div className="atlas-terminal-heading"><Terminal size={18} aria-hidden="true" /><h3>Deployment logs</h3><span data-connection={connection} role="status">{connectionLabels[connection]}</span></div>
+      <div className="atlas-terminal-actions">
+        {archived ? <button type="button" title="Jump to latest log" aria-label="Jump to latest log" disabled={!filtered.length} onClick={() => {
+          if (output.current) output.current.scrollTop = output.current.scrollHeight;
+        }}><ArrowDownToLine size={16} /></button> :
+          <button type="button" title={follow ? "Pause auto-scroll" : "Resume auto-scroll"} aria-label={follow ? "Pause auto-scroll" : "Resume auto-scroll"} onClick={() => setFollow(!follow)}>{follow ? <Pause size={16} /> : <Play size={16} />}</button>}
+        <button type="button" title="Copy logs" aria-label="Copy logs" disabled={!filtered.length} onClick={async () => {
+          try { await navigator.clipboard.writeText(text()); setCopyStatus("Logs copied."); }
+          catch { setCopyStatus("Unable to copy logs."); }
+        }}><Copy size={16} /></button>
+        <button type="button" title="Download logs" aria-label="Download logs" disabled={!filtered.length} onClick={() => {
+          const url = URL.createObjectURL(new Blob([text()], { type: "text/plain" }));
+          const link = document.createElement("a");
+          link.href = url; link.download = `deployment-${deploymentId.slice(0,8)}-logs.txt`; link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }}><Download size={16} /></button>
+        <button type="button" title={expanded ? "Collapse log viewer" : "Expand log viewer"} aria-label={expanded ? "Collapse log viewer" : "Expand log viewer"} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+        <button type="button" title="Clear displayed logs" aria-label="Clear displayed logs" disabled={!logs.length} onClick={() => {
+          setLogs([]); setCopyStatus("Display cleared. Saved logs are still available.");
+        }}><Eraser size={16} /></button>
+        {archived && <button type="button" title="Reload saved logs" aria-label="Reload saved logs" onClick={() => setAttempt(n => n + 1)}><RotateCw size={16} /></button>}
       </div>
-
-      {error && (
-        <motion.div
-          initial={reducedMotion ? false : { height: 0 }}
-          animate={reducedMotion ? false : { height: "auto" }}
-          className="px-4 py-2 bg-red-500/10 border-b border-red-500/20 text-red-400 text-sm flex items-center justify-between"
-        >
-          <span className="flex items-center gap-2">
-            <XCircle className="w-4 h-4" />
-            {error}
-          </span>
-          <button onClick={() => setError(null)} className="p-1 hover:bg-white/10 rounded" aria-label="Dismiss log error">
-            <X className="w-4 h-4" />
-          </button>
-        </motion.div>
-      )}
-
-      {/* Log Container */}
-      <div
-        ref={logContainerRef}
-        role="region"
-        aria-label="Deployment log output"
-        tabIndex={0}
-        className="flex-1 overflow-y-auto p-4 bg-[#171613]"
-        style={{ fontFamily: "'JetBrains Mono', 'Fira Code', 'Monaco', monospace" }}
-        onScroll={(e) => {
-          const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
-          const isAtBottom = scrollHeight - scrollTop - clientHeight < 50;
-          if (!autoScroll && isAtBottom) setAutoScroll(true);
-          if (autoScroll && !isAtBottom) setAutoScroll(false);
-        }}
-      >
-        <AnimatePresence mode="popLayout">
-          {filteredLogs.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center text-[#ada596]">
-              <Loader2 className="mb-3 h-8 w-8 motion-safe:animate-spin" aria-hidden="true" />
-              <p className="text-sm">Waiting for logs...</p>
-              <p className="mt-1 text-xs">Logs will appear here once the deployment starts</p>
-            </div>
-          ) : (
-            <div className="font-mono text-[12px] leading-relaxed">
-              {filteredLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className={cn(
-                    "px-2 py-0.5 border-l-2 transition-colors",
-                    "hover:bg-white/[0.02]",
-                    log.type === "error" ? "border-red-500/50" :
-                    log.type === "stderr" ? "border-amber-500/50" :
-                    "border-transparent"
-                  )}
-                  style={{ borderLeftWidth: log.type === "error" ? "3px" : "2px" }}
-                >
-                  <span className="flex items-baseline gap-2 min-w-0">
-                    {showTimestamps && log.timestamp && (
-                      <span className="text-zinc-600 font-mono text-[11px] flex-shrink-0 mr-2">
-                        {new Date(log.timestamp).toLocaleTimeString()}
-                      </span>
-                    )}
-                    <span 
-                      className={cn(
-                        "min-w-0 whitespace-pre-wrap wrap-anywhere",
-                        log.type === "error" ? "text-red-300" :
-                        log.type === "stderr" ? "text-amber-300" :
-                        "text-zinc-200"
-                      )}
-                    >
-                      {log.content || <span className="text-zinc-400">�</span>}
-                    </span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </AnimatePresence>
-
-        {/* Auto-scroll indicator when not at bottom */}
-        {!autoScroll && filteredLogs.length > 0 && (
-          <motion.div
-            initial={reducedMotion ? false : { opacity: 0, y: 10 }}
-            animate={reducedMotion ? false : { opacity: 1, y: 0 }}
-            className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10"
-            onClick={() => setAutoScroll(true)}
-          >
-            <button className="flex items-center gap-1.5 bg-blue-500/20 border border-blue-500/30 text-blue-400 px-3 py-1.5 rounded-full text-xs font-medium hover:bg-blue-500/30 transition-colors">
-              <ChevronDown className="w-3 h-3" />
-              New logs available
-            </button>
-          </motion.div>
-        )}
-      </div>
-
-      {/* Footer Stats */}
-      <div className="px-4 py-2 border-t border-white/10 bg-white/[0.02] flex items-center justify-between text-xs text-zinc-500">
-        <span>{filteredLogs.length} line{filteredLogs.length !== 1 ? "s" : ""} {filterLevel !== "all" ? `(${filterLevel})` : ""}</span>
-        <span className="flex items-center gap-2">
-          {connectionStatus === "connected" && (
-            <span className="flex items-center gap-1 text-emerald-400">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Streaming
-            </span>
-          )}
-        </span>
-      </div>
-    </motion.div>
-  );
+    </div>
+    <div className="atlas-terminal-filters">
+      <label><Search size={16} aria-hidden="true" /><span className="sr-only">Search deployment logs</span><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search deployment logs" /></label>
+      <select aria-label="Filter logs" value={filter} onChange={event => setFilter(event.target.value)}>
+        <option value="all">All levels</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option>
+      </select>
+    </div>
+    {notice && <div className="atlas-terminal-notice"><p role="status">{notice}</p>{connection !== "denied" &&
+      <button type="button" onClick={() => setAttempt(n => n + 1)}><RotateCw size={14} aria-hidden="true" /> Retry</button>}</div>}
+    <div className="atlas-terminal-output" role="region" aria-label="Deployment log output" tabIndex={0} ref={output}>
+      {!filtered.length && empty && <p className="atlas-terminal-empty">{empty}</p>}
+      {filtered.map((entry, index) => <div className="atlas-terminal-line" key={entry.id ?? index} data-level={severity(entry)}>
+        <span>{entry.timestamp ? new Date(entry.timestamp).toLocaleTimeString([], { hour12: false }) : ""}</span>
+        <span>{entry.stage?.replaceAll("_", " ") ?? severity(entry)}</span>
+        <code>{entry.message}</code>
+      </div>)}
+    </div>
+    <div className="atlas-terminal-footer"><span>{filtered.length} {filtered.length === 1 ? "entry" : "entries"}</span><span role="status">{copyStatus}</span><span>{archived ? "Saved entries" : follow ? "Following latest" : "Auto-scroll paused"}</span></div>
+  </section>;
 }

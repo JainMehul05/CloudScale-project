@@ -1,108 +1,79 @@
 import Link from "next/link";
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Box, GitBranch, GitFork, Terminal } from "lucide-react";
-import { ReleaseDiagram } from "@/components/landing/ReleaseDiagram";
+import { ArrowDown, ArrowRight, ArrowUpRight, Cpu, GitFork, ShieldCheck } from "lucide-react";
 import { MobileReleaseNav } from "@/components/landing/MobileReleaseNav";
+import { ReleaseAtlas } from "@/components/third/ReleaseAtlas";
+import { ProductShowcase } from "@/components/third/ProductShowcase";
+import { lifecycle } from "@/components/third/lifecycle";
 import { Wordmark } from "@/components/ui/Wordmark";
 
 const repository = "https://github.com/JainMehul05/CloudScale-project";
-const capabilities = [
-  { icon: GitBranch, title: "Source and previews", description: "Deploy from a GitHub branch. Connect the GitHub App to build on pushes and preview pull requests in isolated workloads.", href: "/dashboard/projects", destination: "Open projects" },
-  { icon: Terminal, title: "Logs and lifecycle", description: "Stream build logs, trace a failure to its deployment, and start, stop, or restart owned workloads.", href: "/dashboard/logs", destination: "Open Logs Explorer" },
-  { icon: Activity, title: "Deployment health", description: "Review release outcomes and processing time. Enable the optional metrics, tracing, and alerting stack when you need it.", href: "/dashboard/monitoring", destination: "Open monitoring" },
-];
 
 export default function HomePage() {
   return (
-    <div className="release-site">
+    <div className="atlas-site">
       <a className="skip-link" href="#main-content">Skip to main content</a>
-      <header className="release-header">
-        <div className="release-wrap release-nav">
-          <Link href="/" aria-label="CloudScale home"><Wordmark /></Link>
-          <nav className="release-nav-main" aria-label="Main navigation">
-            <a href="#workflow">Workflow</a>
-            <a href="#capabilities">Capabilities</a>
-            <a href={repository}>GitHub <ArrowUpRight size={13} aria-hidden="true" /></a>
-          </nav>
-          <div className="release-nav-actions">
-            <Link href="/auth/signin">Sign in</Link>
-            <Link className="release-button release-button-small" href="/auth/register">Get started <ArrowUpRight size={15} aria-hidden="true" /></Link>
-            <MobileReleaseNav repository={repository} />
-          </div>
+      <header className="atlas-nav atlas-wrap">
+        <Link href="/" aria-label="CloudScale home"><Wordmark /></Link>
+        <nav aria-label="Main navigation"><a href="#workflow">Workflow</a><a href="#capabilities">Workspace</a><a href={repository}>GitHub <ArrowUpRight size={13} aria-hidden="true" /></a></nav>
+        <div className="atlas-nav-actions">
+          <Link href="/auth/signin">Sign in</Link>
+          <Link className="atlas-button atlas-button-small" href="/auth/register">Get started <ArrowRight size={16} aria-hidden="true" /></Link>
+          <MobileReleaseNav repository={repository} />
         </div>
       </header>
 
       <main id="main-content">
-        <section className="release-hero">
-          <div className="release-wrap release-hero-grid">
-            <div className="release-pitch">
-              <p className="release-kicker"><i aria-hidden="true" /> Self-hosted deployment platform</p>
-              <h1>From source<br /> to <span>service.</span></h1>
-              <p className="release-lede">Deploy GitHub projects as Docker workloads. Follow every release from checkout to health check, on infrastructure you control.</p>
-              <div className="release-hero-actions">
-                <Link className="release-button" href="/auth/register">Deploy a project <ArrowUpRight size={18} aria-hidden="true" /></Link>
-                <a className="release-text-link" href="#workflow">See the workflow <ArrowDownRight size={16} aria-hidden="true" /></a>
-              </div>
+        <section className="atlas-hero" aria-labelledby="atlas-title">
+          <div className="atlas-hero-copy atlas-wrap">
+            <h1 id="atlas-title">Deploy on<br /> <em>your terms.</em></h1>
+            <p>Ship GitHub repositories as Docker workloads, track every release, and investigate failures with a local AI Copilot.</p>
+            <div className="atlas-hero-actions">
+              <Link href="/auth/register" className="atlas-button">Deploy a project <ArrowUpRight size={18} aria-hidden="true" /></Link>
+              <a href="#atlas" className="atlas-link">Explore the release <ArrowDown size={16} aria-hidden="true" /></a>
             </div>
-            <ReleaseDiagram />
           </div>
-          <div className="release-wrap release-foundation" role="group" aria-label="Deployment foundations">
-            <span><GitBranch size={17} aria-hidden="true" /> GitHub source</span>
-            <span><Box size={17} aria-hidden="true" /> Docker runtime</span>
-            <span><Terminal size={17} aria-hidden="true" /> Streaming logs</span>
-            <span><Activity size={17} aria-hidden="true" /> Deployment health</span>
-          </div>
+          <ReleaseAtlas />
         </section>
 
-        <section id="workflow" className="release-paper" aria-labelledby="workflow-heading">
-          <div className="release-wrap release-workflow">
-            <div>
-              <p className="release-eyebrow">Deployment workflow</p>
-              <h2 id="workflow-heading">Your code.<br />Your host.</h2>
-              <p className="release-section-lede">CloudScale coordinates releases on your own Docker infrastructure. You choose the repository, branch, and environment.</p>
-              <a className="release-paper-link" href={`${repository}#local-setup`}>Read the self-hosting guide <ArrowUpRight size={17} aria-hidden="true" /></a>
+        <section className="atlas-workflow" id="workflow" aria-labelledby="workflow-heading">
+          <div className="atlas-wrap atlas-workflow-grid">
+            <div className="atlas-workflow-intro">
+              <h2 id="workflow-heading">Follow the<br /> whole release.</h2>
+              <p>From the commit you chose to the workload that passed its health check. Each step leaves evidence you can act on.</p>
+              <a href={`${repository}#local-setup`} className="atlas-link">Read the self-hosting guide <ArrowUpRight size={16} aria-hidden="true" /></a>
             </div>
-            <ol className="release-steps">
-              <li><span aria-hidden="true">01</span><div><h3>Choose what runs</h3><p>Set the repository and branch. Manage deployment environment variables in the project.</p></div></li>
-              <li><span aria-hidden="true">02</span><div><h3>Choose when it ships</h3><p>Start a deployment manually or connect GitHub to deploy changes from the tracked branch.</p></div></li>
-              <li><span aria-hidden="true">03</span><div><h3>Operate the workload</h3><p>Open a healthy deployment from the workspace and manage its lifecycle alongside its release logs.</p></div></li>
+            <ol className="atlas-workflow-list">
+              {lifecycle.map(({ name, title, body }, index) => <li key={name}>
+                <span className="atlas-workflow-count" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+                <div><h3>{name} <span>{title}</span></h3><p>{body}</p></div>
+              </li>)}
             </ol>
           </div>
         </section>
 
-        <section id="capabilities" className="release-capabilities" aria-labelledby="capabilities-heading">
-          <div className="release-wrap release-inspection">
-            <div className="release-inspection-copy">
-              <div>
-                <p className="release-eyebrow">The workspace</p>
-                <h2 id="capabilities-heading">Know what shipped.</h2>
-              </div>
-              <p className="release-section-lede">Go from the release record to the log line that explains it.</p>
-            </div>
-            <div className="release-capability-ledger">
-              {capabilities.map(({ icon: Icon, title, description, href, destination }) => (
-                <article key={title}>
-                  <h3><Icon size={21} strokeWidth={1.65} aria-hidden="true" />{title}</h3>
-                  <p>{description}</p>
-                  <Link href={href} prefetch={false}>{destination}<ArrowUpRight size={17} aria-hidden="true" /></Link>
-                </article>
-              ))}
+        <section className="atlas-workspace atlas-wrap" id="capabilities" aria-labelledby="workspace-heading">
+          <h2 id="workspace-heading">From signal<br /> to decision.</h2>
+          <ProductShowcase />
+        </section>
+
+        <section className="atlas-assurance" aria-labelledby="assurance-heading">
+          <div className="atlas-wrap atlas-assurance-grid">
+            <h2 id="assurance-heading">Your infrastructure.<br /> Your decisions.</h2>
+            <div>
+              <p><Cpu size={23} aria-hidden="true" /><span><strong>Run CloudScale on your own host.</strong> Operate Docker workloads behind a workspace that separates project access and deployment evidence by account.</span></p>
+              <p><ShieldCheck size={23} aria-hidden="true" /><span><strong>Keep diagnosis and approval close to the release.</strong> The optional Copilot runs on an operator-configured Ollama instance. Eligible rebuilds require an explicit approval.</span></p>
             </div>
           </div>
         </section>
 
-        <section className="release-finale">
-          <div className="release-wrap">
-            <h2>Ship your first service.</h2>
-            <Link className="release-button" href="/auth/register">Create an account <ArrowRight size={20} aria-hidden="true" /></Link>
-          </div>
+        <section className="atlas-close atlas-wrap">
+          <h2>Ship your first<br /> service.</h2>
+          <Link className="atlas-button" href="/auth/register">Create an account <ArrowUpRight size={19} aria-hidden="true" /></Link>
         </section>
       </main>
-      <footer className="release-footer">
-        <div className="release-wrap">
-          <Link href="/" aria-label="CloudScale home"><Wordmark /></Link>
-          <p>Self-hosted GitHub and Docker deployments.</p>
-          <a href={repository}><GitFork size={17} aria-hidden="true" /> View the repository <ArrowUpRight size={14} aria-hidden="true" /></a>
-        </div>
+      <footer className="atlas-footer atlas-wrap">
+        <Link href="/" aria-label="CloudScale home"><Wordmark /></Link>
+        <a className="atlas-link" href={repository}><GitFork size={16} aria-hidden="true" /> Source repository <ArrowUpRight size={14} aria-hidden="true" /></a>
       </footer>
     </div>
   );

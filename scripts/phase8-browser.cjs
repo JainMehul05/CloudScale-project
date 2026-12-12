@@ -4,6 +4,22 @@ const path = require('node:path');
 const studio = process.env.CLOUDSCALE_STUDIO_TOOLS || 'D:/Codex-Creative-Studio/tools';
 const { chromium } = require(path.join(studio, 'node_modules/playwright'));
 
+async function checkWidth(page) {
+  // Allow reflow and any exit animation after changing viewport or focus.
+  try {
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, null, { timeout: 2500 });
+  } catch {
+    const geometry = await page.evaluate(() => ({
+      viewport: innerWidth,
+      document: document.documentElement.scrollWidth,
+      overflowing: [...document.querySelectorAll('body *')].filter(element =>
+        element.getBoundingClientRect().right > innerWidth + 1).slice(0, 12).map(element =>
+        `${element.tagName}.${element.getAttribute('class') || ''}`),
+    }));
+    assert.fail(`Horizontal overflow at ${page.url()}: ${JSON.stringify(geometry)}`);
+  }
+}
+
 async function reviewActions(page, base, deployment, deploymentId) {
   const decisions = [];
   const option = { sourceDeploymentId: deploymentId, revision: 'a'.repeat(40), action: 'redeploy',
@@ -32,6 +48,8 @@ async function reviewActions(page, base, deployment, deploymentId) {
   const select = page.getByRole('button', { name: /Rebuild this production revision/ });
   await select.click();
   await page.getByText(option.revision, { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Approve redeploy', exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(process.env.CLOUDSCALE_PHASE8_EVIDENCE || 'D:/CloudScale-workspace/test-artifacts/phase8', 'copilot-approval-fixture.png') });
   assert.deepEqual(decisions, []);
   await page.getByRole('button', { name: 'Reject', exact: true }).click();
   await page.getByText('Proposal rejected.', { exact: true }).waitFor();
@@ -51,7 +69,12 @@ async function main() {
   const evidence = process.env.CLOUDSCALE_PHASE8_EVIDENCE || 'D:/CloudScale-workspace/test-artifacts/phase8';
   await fs.mkdir(evidence, { recursive: true });
   const browser = await chromium.launch({ executablePath, headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 920 }, reducedMotion: 'reduce' });
+  const record = process.env.CLOUDSCALE_PHASE8_RECORD === '1';
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 920 }, reducedMotion: record ? 'no-preference' : 'reduce',
+    ...(record && { recordVideo: { dir: evidence, size: { width: 1280, height: 800 } } }),
+  });
+  const page = await context.newPage();
   try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.name));
@@ -62,7 +85,31 @@ async function main() {
     await page.waitForURL(base + '/dashboard', { timeout: 20000 });
     const deployment = '/dashboard/deployments/' + deploymentId;
     const copilot = '/api/copilot?deploymentId=' + deploymentId;
+    const savedLogs = base + '/api/deployments/' + deploymentId + '/logs?view=history';
+    const archive = await page.request.get(savedLogs);
+    assert.equal(archive.status(), 200);
+    assert.equal(archive.headers()['cache-control'], 'private, no-store');
+    assert.ok((await archive.json()).logs.some(entry => /INVALID_FIXTURE_INSTRUCTION/.test(entry.message)));
     await page.goto(base + deployment);
+    await page.getByText('Saved history', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Build failed', exact: true }).waitFor();
+    await page.getByRole('region', { name: 'Deployment pipeline' }).getByText(/unknown instruction/i).waitFor();
+    await page.getByRole('button', { name: 'Jump to latest log' }).click();
+    await page.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0); });
+    await page.screenshot({ path: path.join(evidence, 'failed-deployment-1440.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await checkWidth(page);
+    for (const name of ['Development', 'Preview', 'Production']) {
+      await page.getByRole('button', { name, exact: true }).click();
+      assert.equal(await page.getByRole('button', { name, exact: true }).getAttribute('aria-pressed'), 'true', `${name} should be selected`);
+    }
+    await page.evaluate(() => new Promise(resolve => {
+      document.activeElement?.blur();
+      scrollTo(0, 0);
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    }));
+    await page.screenshot({ path: path.join(evidence, 'failed-deployment-390.png'), fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 920 });
     await page.getByRole('link', { name: 'Analyze failure' }).click();
     await page.getByRole('button', { name: 'Review available actions' }).click();
     await page.getByText('Only the latest eligible GitHub production deployment can be rebuilt here.').waitFor();
@@ -82,6 +129,7 @@ async function main() {
     const citation = page.locator('article a[href^="#turn-"]').first();
     await citation.click();
     assert.match(await page.locator(':target').innerText(), /^\[E\d+\]/);
+    await page.screenshot({ path: path.join(evidence, 'copilot-evidence-1440.png') });
     await page.getByRole('button', { name: 'New conversation' }).click();
     await page.getByRole('button', { name: /What Dockerfile instruction/ }).click();
     await page.getByRole('heading', { name: 'What to check next' }).waitFor();
@@ -95,7 +143,7 @@ async function main() {
         type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'],
       } })).violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })));
       scans.push({ width, violations });
-      if (width !== 320) await page.screenshot({ path: path.join(evidence, 'copilot-' + width + '.png'), fullPage: true });
+      if (width !== 320) await page.screenshot({ path: path.join(evidence, 'copilot-' + width + '.png'), fullPage: width !== 1440 });
     }
     await fs.writeFile(path.join(evidence, 'copilot-browser.json'), JSON.stringify({ transcript, scans, errors }, null, 2));
     assert.deepEqual(errors, []);
@@ -112,26 +160,37 @@ async function main() {
     await page.getByText('No saved questions for this deployment.').waitFor();
     assert.equal((await (await page.request.get(base + copilot)).json()).conversations.length, 0);
     await reviewActions(page, base, deployment, deploymentId);
-    await page.route('**/api/deployments/*/logs', route => route.fulfill({ contentType: 'text/event-stream', body: '' }));
+    await page.route(savedLogs, route => route.fulfill({ json: { logs: [] } }));
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.goto(base + deployment);
-    await page.getByText('Waiting for logs...', { exact: true }).waitFor();
+    await page.getByText('No log entries have been recorded.', { exact: true }).waitFor();
     await page.addScriptTag({ path: path.join(studio, 'node_modules/axe-core/axe.min.js') });
     const contrast = await page.evaluate(async () => (await window.axe.run({
       runOnly: { type: 'rule', values: ['color-contrast'] },
     })).violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })));
     await fs.writeFile(path.join(evidence, 'deployment-empty-logs-axe.json'), JSON.stringify(contrast, null, 2));
     assert.deepEqual(contrast, []);
-    await page.context().clearCookies();
-    await page.goto(base + deployment + '/copilot');
-    await page.waitForURL(/\/auth\/signin/);
-    assert.equal((await page.request.get(base + copilot)).status(), 401);
+    const guest = await browser.newContext();
+    try {
+      const visitor = await guest.newPage();
+      await visitor.goto(base + deployment + '/copilot');
+      await visitor.waitForURL(/\/auth\/signin/);
+      assert.equal((await guest.request.get(base + copilot, { maxRedirects: 0 })).status(), 401);
+      assert.equal((await guest.request.get(savedLogs, { maxRedirects: 0 })).status(), 401);
+    } finally { await guest.close(); }
     assert.deepEqual(errors, []);
     console.log('PASS Chromium real-model build diagnosis, cancellation, citation, history, delete and four axe scans');
   } catch (error) {
     await page.screenshot({ path: path.join(evidence, 'copilot-browser-failure.png'), fullPage: true }).catch(() => {});
     throw error;
-  } finally { await browser.close(); }
+  } finally {
+    await context.close();
+    if (record) {
+      await page.video().saveAs(path.join(evidence, 'copilot-real-model-and-approval-fixture.webm'));
+      await page.video().delete();
+    }
+    await browser.close();
+  }
 }
 
-main().catch(error => { console.error(error.message); process.exitCode = 1; });
+main().catch(error => { console.error(error.stack || error.message); process.exitCode = 1; });

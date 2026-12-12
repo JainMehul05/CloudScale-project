@@ -20,6 +20,107 @@ async function waitFor(check, label, timeout = 30000) {
   throw new Error('Timed out waiting for ' + label);
 }
 
+async function recordWorkspace(debuggerUrl, origin, output, deploymentId) {
+  const studio = process.env.CLOUDSCALE_STUDIO_TOOLS || 'D:/Codex-Creative-Studio/tools';
+  process.env.PLAYWRIGHT_BROWSERS_PATH ||= path.resolve(studio, '../runtimes/playwright-browsers');
+  const { chromium } = require(path.join(studio, 'node_modules/playwright'));
+  const endpoint = new URL(debuggerUrl);
+  const recordingBrowser = await chromium.connectOverCDP(`http://${endpoint.host}`, { isLocal: true });
+  try {
+    const storageState = await recordingBrowser.contexts()[0].storageState();
+    async function record(name, viewport, exercise, hasTouch = false) {
+      const context = await recordingBrowser.newContext({
+        storageState, viewport, recordVideo: { dir: output, size: viewport }, hasTouch,
+      });
+      const page = await context.newPage();
+      const video = page.video();
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      page.setDefaultTimeout(12000);
+      try {
+        await exercise(page);
+        assert.deepEqual(errors, [], `${name} runtime errors`);
+        await pause(850);
+      } finally {
+        await context.close();
+        await video.saveAs(path.join(output, `${name}.webm`));
+        await video.delete();
+      }
+    }
+
+    await record('workspace-desktop-interactions', { width: 1280, height: 800 }, async page => {
+      await page.goto(origin + '/dashboard');
+      await page.getByRole('heading', { name: 'Deployment overview' }).waitFor();
+      await page.keyboard.press('Control+k');
+      const command = page.getByRole('combobox', { name: 'Command search' });
+      await command.fill('logs');
+      await page.getByRole('option', { name: /Logs Explorer/ }).waitFor();
+      await pause(900);
+      await command.press('Enter');
+      await page.waitForURL('**/dashboard/logs');
+      const log = page.locator('main details summary').first();
+      await log.click();
+      await page.locator('main details[open] pre').first().waitFor();
+      await pause(750);
+
+      const sidebar = page.getByRole('navigation', { name: 'Dashboard navigation' });
+      await sidebar.getByRole('link', { name: 'Monitoring' }).click();
+      await page.getByRole('heading', { name: 'Deployment outcomes' }).waitFor();
+      const bars = page.getByRole('group', { name: 'Deployment counts per time interval' }).getByRole('button');
+      await bars.last().hover();
+      await bars.last().focus();
+      await page.keyboard.press('Home');
+      await page.waitForFunction(() => document.activeElement === document.querySelector('.atlas-chart-bar[aria-pressed="true"]'));
+      assert.equal(await bars.first().getAttribute('aria-pressed'), 'true');
+      await pause(700);
+      await page.keyboard.press('End');
+      assert.equal(await bars.last().getAttribute('aria-pressed'), 'true');
+      const firstInterval = await bars.first().getAttribute('aria-label');
+      const range = page.locator('.atlas-overview-controls select');
+      await range.selectOption('6h');
+      assert.equal(await range.inputValue(), '6h');
+      await page.waitForFunction(previous => {
+        const first = document.querySelector('.atlas-chart-bar')?.getAttribute('aria-label');
+        return !!first && first !== previous;
+      }, firstInterval);
+      await pause(900);
+
+      await page.goto(`${origin}/dashboard/deployments/${deploymentId}`);
+      const pipeline = page.getByRole('region', { name: 'Deployment pipeline' });
+      for (const stage of ['Build', 'Health check', 'Run']) {
+        const event = pipeline.getByRole('button', { name: new RegExp(`^${stage} `, 'i') });
+        await event.click();
+        assert.equal(await event.getAttribute('aria-pressed'), 'true');
+        await pause(650);
+      }
+    });
+
+    await record('workspace-mobile-navigation', { width: 390, height: 844 }, async page => {
+      await page.goto(origin + '/dashboard/monitoring');
+      await page.getByRole('heading', { name: 'Deployment outcomes' }).waitFor();
+      const menu = page.getByRole('button', { name: 'Open dashboard navigation' });
+      await menu.tap();
+      const drawer = page.getByRole('dialog', { name: 'Main navigation' });
+      await drawer.waitFor();
+      assert.equal(await page.evaluate(() => document.querySelector('.workspace-body').inert), true);
+      await pause(550);
+      await page.screenshot({ path: path.join(output, 'workspace-mobile-navigation.png') });
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'hidden' });
+      assert.equal(await menu.evaluate(node => node === document.activeElement), true);
+      await pause(750);
+      await menu.tap();
+      await drawer.getByRole('link', { name: 'Projects', exact: true }).tap();
+      await page.waitForURL('**/dashboard/projects');
+      await drawer.waitFor({ state: 'hidden' });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    }, true);
+    console.log('PASS recorded command search, log expansion, monitoring, stage inspection and mobile navigation');
+  } finally {
+    await recordingBrowser.close();
+  }
+}
+
 async function main() {
   const smoke = process.argv[2] === '--smoke';
   const [exe, base, run, repository, branch, bundled, projectId, suite] = process.argv.slice(2);
@@ -31,7 +132,7 @@ async function main() {
   const resolvedExe = await fs.realpath(smoke ? base : exe);
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'cloudscale-browser-'));
   const origin = 'http://localhost:3000';
-  const args = ['--headless=new', '--disable-extensions', '--no-first-run', '--enable-logging=stderr',
+  const args = ['--headless=new', '--disable-extensions', '--no-first-run', '--enable-logging=stderr', '--disable-background-mode',
     '--disable-breakpad', '--disable-crash-reporter',
     '--remote-debugging-port=0', '--user-data-dir=' + profile,
     ...(target ? ['--host-resolver-rules=MAP localhost:3000 127.0.0.1:' + target.port] : []),
@@ -53,7 +154,7 @@ async function main() {
   try {
     const page = await waitFor(async () => {
       if (launchError) throw launchError;
-      if (browser.exitCode !== null || browser.signalCode !== null) throw new Error('Test browser exited before startup');
+      if ((browser.exitCode !== null && browser.exitCode !== 0) || browser.signalCode !== null) throw new Error('Test browser exited before startup');
       const port = (await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(error => {
         if (error.code === 'ENOENT') return '';
         throw error;
@@ -237,6 +338,9 @@ async function main() {
           checks.push({ name, route, viewports });
         }
         await fs.writeFile(path.join(output, 'workspace-qa.json'), JSON.stringify(checks, null, 2));
+        if (process.env.CLOUDSCALE_ATLAS_WORKSPACE_RECORD === '1') {
+          await recordWorkspace(page.webSocketDebuggerUrl, origin, output, deployment);
+        }
         await command('Emulation.setEmulatedMedia', { features: [] });
         await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 920, deviceScaleFactor: 1, mobile: false });
         console.log('PASS CloudScale account, project, deployment and monitoring screens at desktop and mobile widths');
@@ -339,6 +443,7 @@ async function main() {
       assert.equal(connection.autoDeploy, true);
       assert.equal(connection.previews, true);
       await click('Disconnect GitHub');
+      await click('Confirm disconnect');
       await waitFor(() => evaluate("document.body.innerText.includes('GitHub repository disconnected.')"), 'GitHub disconnect');
       assert.equal(await evaluate(`fetch(${JSON.stringify(api)}).then(r => r.json()).then(data => data.connection)`), null);
       console.log('PASS Chromium GitHub installation selection, repository settings and disconnect');
@@ -453,6 +558,12 @@ async function main() {
     }
     throw error;
   } finally {
+    if (socket?.readyState === WebSocket.OPEN) {
+      // Edge can hand the profile to a child process after the launcher exits.
+      // Close the isolated browser over its own DevTools connection first.
+      socket.send(JSON.stringify({ id: 2147483647, method: 'Browser.close' }));
+      await Promise.race([new Promise(resolve => socket.addEventListener('close', resolve, { once: true })), pause(2000)]);
+    }
     socket?.close();
     browser.kill();
     await closed;
@@ -461,7 +572,7 @@ async function main() {
       const tempRoot = await fs.realpath(os.tmpdir());
       assert.equal(path.dirname(location), tempRoot);
       assert.match(path.basename(location), /^cloudscale-browser-[a-zA-Z0-9]+$/);
-      await fs.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+      await fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
     } catch (error) {
       if (!testError) throw error;
       console.error('Browser profile cleanup incomplete:', profile, error.code || error.name);

@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 async function checkDeploymentOwnership(deploymentId: string, userId: string) {
   const deployment = await prisma.deployment.findUnique({
     where: { id: deploymentId },
-    include: { project: { select: { userId: true } } },
+    include: { project: { select: { userId: true, name: true, githubRepo: true, branch: true } } },
   });
   return deployment?.project.userId === userId ? deployment : null;
 }
@@ -61,6 +61,7 @@ async function handleGET(
     return NextResponse.json({
       id: deployment.id,
       projectId: deployment.projectId,
+      project: { name: deployment.project.name, githubRepo: deployment.project.githubRepo, branch: deployment.project.branch },
       status,
       progress: progressMap[status] ?? 0,
       message: deployment.retirementReason ?? stageMessages[status] ?? status,

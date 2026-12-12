@@ -6,6 +6,18 @@ import { createRedisSubscriber } from "@/lib/redis";
 
 export const runtime = "nodejs";
 
+async function readHistory(deployment: { id: string; logs: string | null }) {
+  const history = await prisma.deploymentLog.findMany({
+    where: { deploymentId: deployment.id },
+    orderBy: [{ timestamp: "desc" }, { id: "desc" }],
+    take: 250,
+    select: { id: true, stage: true, message: true, timestamp: true, traceId: true },
+  });
+  if (history.length) return history.reverse().map(line => ({ ...line, message: redactText(line.message) }));
+  return (deployment.logs ?? "").slice(-65536).split(/\r?\n/).filter(Boolean).slice(-250)
+    .map((message, index) => ({ id: `archive-${index}`, message: redactText(message) }));
+}
+
 async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -30,6 +42,12 @@ async function handleGET(
 
     if (deployment.project.userId !== userId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    if (request.nextUrl.searchParams.get("view") === "history") {
+      return NextResponse.json({ logs: await readHistory(deployment) }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
     }
 
     const channel = `logs:${deploymentId}`;
@@ -89,16 +107,8 @@ async function handleGET(
           if (request.signal.aborted) return abort();
           await subscriber.connect();
           await subscriber.subscribe(channel);
-          const history = await prisma.deploymentLog.findMany({
-            where: { deploymentId },
-            orderBy: [{ timestamp: "desc" }, { id: "desc" }],
-            take: 250,
-            select: { id: true, stage: true, message: true, timestamp: true, traceId: true },
-          });
-          history.reverse();
-          for (const line of history) seen.add(line.id);
-          const logs = history.length ? history.map((line) => ({ ...line, message: redactText(line.message) }))
-            : (deployment.logs ?? "").slice(-65536).split(/\r?\n/).filter(Boolean).slice(-250).map((message) => ({ message: redactText(message) }));
+          const logs = await readHistory(deployment);
+          for (const line of logs) seen.add(line.id);
           emit(`event: historical\ndata: ${JSON.stringify({ logs })}\n\n`);
           ready = true;
           for (const message of pending) send(message);

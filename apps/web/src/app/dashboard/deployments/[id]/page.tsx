@@ -1,597 +1,206 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { motion } from "framer-motion";
-import {
-  Globe,
-  RotateCcw,
-  Square,
-  Trash2,
-  Copy,
-  AlertCircle,
-  Terminal,
-  Server,
-  GitBranch,
-  Clock,
-  ArrowLeft,
-  ExternalLink,
-} from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Box, Check, Copy, GitBranch, ScanSearch, Terminal } from "lucide-react";
 import { DashboardLayout } from "@/components/cloudscale/DashboardLayout";
-import { DeploymentTimelineFromStatus } from "@/components/cloudscale/DeploymentTimeline";
-import { StatusBadge, DeploymentStatus } from "@/components/cloudscale/StatusBadge";
+import { StatusBadge, type DeploymentStatus } from "@/components/cloudscale/StatusBadge";
 import { DeploymentLogViewer } from "@/components/DeploymentLogViewer";
 import { EnvironmentVariableManager } from "@/components/EnvironmentVariableManager";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { cn, componentStyles } from "@/lib/design-system";
+import { inferFailedStage, pipeline, type DeploymentLogEntry } from "@/lib/deployment-log";
 
-interface DeploymentDetail {
-  id: string;
-  projectId: string;
-  status: DeploymentStatus;
-  progress: number;
-  message: string;
-  createdAt: string;
-  startedAt: string | null;
-  completedAt: string | null;
-  failedAt: string | null;
-  containerId: string | null;
-  containerName: string | null;
-  containerPort: number | null;
-  imageName: string | null;
-  liveUrl: string | null;
-  trigger: "MANUAL" | "GITHUB_PUSH" | "GITHUB_PULL_REQUEST";
-  commitSha: string | null;
-  gitRef: string | null;
-  pullRequest: number | null;
-  retirementReason: string | null;
-  resourcesRemovedAt: string | null;
-  project?: {
-    name: string;
-    githubRepo: string;
-    branch: string;
-  };
+type Deployment = {
+  id: string; projectId: string; status: DeploymentStatus; environment: string;
+  createdAt: string; startedAt: string | null; completedAt: string | null; failedAt: string | null;
+  commitSha: string | null; gitRef: string | null; pullRequest: number | null; liveUrl: string | null;
+  retirementReason: string | null; resourcesRemovedAt: string | null;
+  containerId: string | null; containerName: string | null; containerPort: number | null; imageName: string | null;
+  project?: { name: string; githubRepo: string; branch: string };
+};
+
+function StageMap({ current, entries }: { current: DeploymentStatus; entries: DeploymentLogEntry[] }) {
+  const [selection, setSelection] = useState<string>();
+  const failureReport = current === "FAILED" ? inferFailedStage(entries) : null;
+  const failure = failureReport?.stage;
+  const selected = selection ?? failure ?? (pipeline.some(([id]) => id === current) ? current : undefined);
+  const observations = entries.filter(entry => entry.stage === selected ||
+    (failure === selected && entry === failureReport?.entry)).slice(-3);
+  const index = pipeline.findIndex(([id]) => id === (failure || current));
+  return <section className="atlas-stage-map" aria-label="Deployment pipeline">
+    <div className="atlas-section-heading"><h2>Deployment pipeline</h2><span>Worker events</span></div>
+    <ol>
+      {pipeline.map(([id, label], position) => {
+        const observed = entries.some(entry => entry.stage === id);
+        const state = id === failure ? "failed" : id === current ? (id === "RUNNING" ? "ready" : "active") :
+          observed ? "recorded" : index >= 0 && position > index ? "pending" : "unknown";
+        return <li key={id} data-state={state}>
+          <button type="button" aria-pressed={selected === id} onClick={() => setSelection(id)}>
+            <span>{state === "ready" ? <Check size={14} aria-hidden="true" /> :
+              state === "failed" ? <AlertTriangle size={14} aria-hidden="true" /> : <i aria-hidden="true" />}</span>
+            <strong>{label}</strong><small>{state === "unknown" ? "Unrecorded" : state}</small>
+          </button>
+        </li>;
+      })}
+    </ol>
+    {selected && <div className="atlas-stage-observations" aria-live="polite">
+      {observations.length ? observations.map((entry, position) => <p key={entry.id ?? position}>
+        {entry.timestamp && <time dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleTimeString()}</time>}<span>{entry.message.slice(0,240)}</span>
+      </p>) : <p>No log entry is available for this stage.</p>}
+    </div>}
+  </section>;
 }
 
-function formatRelativeTime(dateString: string | null | undefined): string {
-  if (!dateString) return "—";
-  const date = new Date(dateString);
-  const now = new Date();
-  const diff = Math.floor((now.getTime() - date.getTime()) / 1000);
-  if (diff < 60) return `${diff}s ago`;
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
+function showDuration(deployment: Deployment) {
+  if (!deployment.startedAt) return null;
+  const end = deployment.completedAt || deployment.failedAt;
+  if (!end) return null;
+  const seconds = Math.max(0, Math.floor((Date.parse(end) - Date.parse(deployment.startedAt)) / 1000));
+  return seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
 }
 
-function formatDuration(start?: string | null, end?: string | null): string {
-  if (!start) return "—";
-  const startTime = new Date(start).getTime();
-  const endTime = end ? new Date(end).getTime() : Date.now();
-  const diffMs = endTime - startTime;
-  if (diffMs < 0) return "—";
-  const seconds = Math.floor(diffMs / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = seconds % 60;
-  if (minutes < 60) return `${minutes}m ${remainingSeconds}s`;
-  const hours = Math.floor(minutes / 60);
-  return `${hours}h ${minutes % 60}m`;
-}
+function DeploymentScreen({ id }: { id: string }) {
+  const router = useRouter();
+  const [deployment, setDeployment] = useState<Deployment>();
+  const [problem, setProblem] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [changing, setChanging] = useState(false);
+  const [logs, setLogs] = useState<DeploymentLogEntry[]>([]);
+  const [copyStatus, setCopyStatus] = useState("");
+  const state = useRef<DeploymentStatus | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const terminal = (status: DeploymentStatus | null) => status === "RUNNING" || status === "FAILED" || status === "STOPPED";
+  const url = `/api/deployments/${encodeURIComponent(id)}`;
 
-function DeploymentInfoCard({ label, value, icon, copyable = false, href }: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-  copyable?: boolean;
-  href?: string;
-}) {
-  return (
-    <div className={cn(componentStyles.card.base, componentStyles.card.hover, "p-4 flex items-start gap-3")}>
-      <div className="w-10 h-10 rounded-lg bg-white/[0.03] border border-white/5 flex items-center justify-center flex-shrink-0">
-        {icon}
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-xs text-zinc-500 font-medium uppercase tracking-wider">{label}</p>
-        <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-          {href ? (
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-mono text-sm text-white truncate flex-1 hover:text-cyan-400 transition-colors"
-            >
-              {value}
-            </a>
-          ) : (
-            <code className="font-mono text-sm text-white truncate flex-1 bg-white/[0.03] px-2 py-1 rounded border border-white/5">
-              {value}
-            </code>
-          )}
-          {copyable && !href && (
-            <button
-              onClick={() => navigator.clipboard.writeText(value)}
-              className="p-1.5 text-zinc-500 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
-              aria-label={`Copy ${label.toLowerCase()}`}
-            >
-              <Copy className="w-3.5 h-3.5" />
-            </button>
-          )}
+  const refresh = useCallback(async () => {
+    request.current?.abort();
+    const pending = new AbortController();
+    request.current = pending;
+    try {
+      const response = await fetch(url + "/status", { cache: "no-store", signal: pending.signal });
+      if (response.status === 404) { setProblem("Deployment not found."); return; }
+      if (!response.ok) throw new Error();
+      const data: Deployment = await response.json();
+      if (pending.signal.aborted) return;
+      state.current = data.status;
+      setDeployment(data);
+      setProblem("");
+    } catch {
+      if (!pending.signal.aborted) setProblem("Unable to load this deployment. Try again.");
+    } finally {
+      if (request.current === pending) request.current = null;
+    }
+  }, [url]);
+
+  useEffect(() => {
+    const startup = setTimeout(refresh, 0);
+    const timer = setInterval(() => {
+      if (!request.current && !terminal(state.current)) void refresh();
+    }, 5000);
+    return () => { clearTimeout(startup); request.current?.abort(); clearInterval(timer); };
+  }, [refresh]);
+
+  async function run(action: "start" | "restart" | "stop" | "delete") {
+    if (changing) return;
+    if (action === "stop" && !confirm("Stop this deployment?")) return;
+    if (action === "delete" && !confirm("Delete this deployment and its recorded logs?")) return;
+    setChanging(true);
+    setActionError("");
+    try {
+      const response = await fetch(url + "/" + action, { method: action === "delete" ? "DELETE" : "POST" });
+      if (!response.ok) throw new Error();
+      if (action === "delete") router.push("/dashboard");
+      else if (action === "stop") await refresh();
+      else {
+        const result: { newDeploymentId: string } = await response.json();
+        router.push(`/dashboard/deployments/${encodeURIComponent(result.newDeploymentId)}`);
+      }
+    } catch { setActionError(`Unable to ${action} this deployment. Refresh its status and try again.`); }
+    finally { setChanging(false); }
+  }
+
+  if (!deployment || problem === "Deployment not found.") {
+    return <DashboardLayout title="Deployment">
+      {problem ? <div className="atlas-page-notice" role="alert"><h2>{problem}</h2><Button onClick={refresh}>Try again</Button><Link href="/dashboard/deployments">All deployments</Link></div> :
+        <p className="atlas-page-notice" role="status">Loading deployment…</p>}
+    </DashboardLayout>;
+  }
+
+  const failed = deployment.status === "FAILED";
+  const revision = deployment.commitSha || deployment.gitRef?.replace(/^refs\/heads\//, "") || deployment.project?.branch;
+  const duration = showDuration(deployment);
+  const evidence = failed ? inferFailedStage(logs) : null;
+  const liveHref = deployment.liveUrl && (deployment.commitSha ? `/deployments/${id}` : deployment.liveUrl);
+  const detail = [
+    ["Container", deployment.containerName], ["Image", deployment.imageName],
+    ["Port", deployment.containerPort?.toString()], ["Container ID", deployment.containerId],
+  ].filter((item): item is [string, string] => Boolean(item[1]));
+
+  return <DashboardLayout title="Deployment" description={deployment.project?.name}>
+    <div className="atlas-deployment">
+      <section className="atlas-deployment-head" aria-labelledby="release-heading">
+        <nav aria-label="Deployment breadcrumb"><Link href="/dashboard/deployments">Deployments</Link>
+          {deployment.project && <><span aria-hidden="true">/</span><Link href={`/dashboard/projects/${deployment.projectId}`}>{deployment.project.name}</Link></>}
+        </nav>
+        <div className="atlas-deployment-title">
+          <div><h2 id="release-heading">Release <code>{id.slice(0,8)}</code></h2>
+            <p><GitBranch size={16} aria-hidden="true" /><span>{revision || "Revision unrecorded"}</span>{deployment.pullRequest && <span>PR #{deployment.pullRequest}</span>}</p>
+          </div>
+          <StatusBadge status={deployment.status} />
         </div>
+        <dl className="atlas-deploy-facts">
+          <div><dt>Environment</dt><dd>{deployment.environment?.toLowerCase()}</dd></div>
+          <div><dt>Created</dt><dd><time dateTime={deployment.createdAt}>{new Date(deployment.createdAt).toLocaleString()}</time></dd></div>
+          {duration && <div><dt>Duration</dt><dd>{duration}</dd></div>}
+          {deployment.retirementReason && <div><dt>Retirement</dt><dd>{deployment.retirementReason}</dd></div>}
+        </dl>
+        <div className="atlas-deploy-actions">
+          {liveHref && <a className="atlas-ui-action" href={liveHref} target="_blank" rel="noopener noreferrer">{deployment.pullRequest ? "Open preview" : "Open live"} <ArrowUpRight size={16} aria-hidden="true" /></a>}
+          <Link className="atlas-ui-action" href={`/dashboard/deployments/${id}/copilot`}><ScanSearch size={16} aria-hidden="true" />{failed ? "Analyze failure" : "Copilot"}</Link>
+          {deployment.status === "RUNNING" && <><Button variant="outline" disabled={changing} onClick={() => run("restart")}>Restart</Button><Button variant="outline" disabled={changing} onClick={() => run("stop")}>Stop</Button></>}
+          {deployment.status === "STOPPED" && !deployment.retirementReason && <Button variant="outline" disabled={changing} onClick={() => run("start")}>Start</Button>}
+          <Button className="atlas-delete" variant="destructive" disabled={changing} onClick={() => run("delete")}>Delete</Button>
+        </div>
+        {(problem || actionError) && <p className="atlas-page-notice" role="alert">{actionError || problem}</p>}
+      </section>
+
+      {failed && <section className="atlas-release-incident" aria-labelledby="incident-heading">
+        <AlertTriangle size={21} aria-hidden="true" />
+        <div><h2 id="incident-heading">{pipeline.find(([stage]) => stage === evidence?.stage)?.[1] ?? "Deployment"} failed</h2>
+          {evidence?.message ? <p>{evidence.message.split(/\r?\n/)[0].slice(0,290)}</p> :
+            <p>Check the deployment logs for the operation that failed.</p>}
+        </div>
+        <a href="#deployment-logs">Inspect logs <ArrowUpRight size={16} aria-hidden="true" /></a>
+      </section>}
+
+      <StageMap current={deployment.status} entries={logs} />
+      <div className="atlas-deployment-grid">
+        <div id="deployment-logs">
+          <div className="atlas-section-heading"><h2><Terminal size={17} aria-hidden="true" /> Worker logs</h2>
+            <Link href={`/dashboard/logs?deploymentId=${id}`}>Explore deployment logs <ArrowUpRight size={15} aria-hidden="true" /></Link>
+          </div>
+          <DeploymentLogViewer deploymentId={id} archived={failed || deployment.status === "STOPPED"} onLogs={setLogs} />
+        </div>
+        <aside aria-label="Deployment configuration">
+          <EnvironmentVariableManager projectId={deployment.projectId} />
+          <section className="atlas-runtime">
+            <h2><Box size={17} aria-hidden="true" /> Runtime</h2>
+            {detail.length ? <dl>{detail.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><code>{value}</code>
+              <button type="button" aria-label={`Copy ${label}`} onClick={async () => {
+                try { await navigator.clipboard.writeText(value); setCopyStatus(`${label} copied.`); }
+                catch { setCopyStatus("Could not copy."); }
+              }}><Copy size={14} aria-hidden="true" /></button></dd></div>)}</dl> :
+              <p>{deployment.resourcesRemovedAt ? "Runtime resources were removed." : "No container details recorded for this release."}</p>}
+            <p className="sr-only" role="status">{copyStatus}</p>
+          </section>
+        </aside>
       </div>
     </div>
-  );
-}
-
-function ActionButton({ children, onClick, variant = "ghost", icon, disabled, className }: {
-  children: React.ReactNode;
-  onClick: () => void;
-  variant?: "ghost" | "danger" | "default";
-  icon?: React.ReactNode;
-  disabled?: boolean;
-  className?: string;
-}) {
-  return (
-    <Button
-      type="button"
-      variant={variant === "danger" ? "destructive" : variant}
-      onClick={onClick}
-      disabled={disabled}
-      className={cn("min-h-10 gap-1.5 px-3", className)}
-    >
-      {icon && <span className="w-4 h-4">{icon}</span>}
-      {children}
-    </Button>
-  );
-}
-
-function LoadingSkeleton() {
-  return (
-    <div className="space-y-6 animate-pulse">
-      <div className="flex items-center justify-between">
-        <Skeleton className="h-8 w-48 rounded" />
-        <Skeleton className="h-8 w-24 rounded-full" />
-      </div>
-      <Skeleton className="h-96 w-full rounded-2xl" />
-      <Skeleton className="h-96 w-full rounded-2xl" />
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Skeleton className="h-48 w-full rounded-2xl" />
-        <Skeleton className="h-48 w-full rounded-2xl" />
-      </div>
-    </div>
-  );
-}
-
-function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "p-12 text-center")}>
-      <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-4" />
-      <h3 className="text-lg font-medium text-white mb-2">Unable to load deployment</h3>
-      <p className="text-sm text-zinc-500 mb-6 max-w-md mx-auto">{message}</p>
-      <Button onClick={onRetry} className="gap-2">
-        <RotateCcw className="w-4 h-4" />
-        Try Again
-      </Button>
-    </div>
-  );
-}
-
-function NotFoundState({ onBack }: { onBack: () => void }) {
-  return (
-    <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "p-12 text-center")}>
-      <AlertCircle className="w-12 h-12 text-amber-400 mx-auto mb-4" />
-      <h3 className="text-lg font-medium text-white mb-2">Deployment not found</h3>
-      <p className="text-sm text-zinc-500 mb-6">The deployment you&apos;re looking for doesn&apos;t exist or has been removed.</p>
-      <Button variant="ghost" onClick={onBack} className="gap-2">
-        <ArrowLeft className="w-4 h-4" />
-        Back to Dashboard
-      </Button>
-    </div>
-  );
+  </DashboardLayout>;
 }
 
 export default function DeploymentDetailPage() {
-  const params = useParams();
-  const router = useRouter();
-  const deploymentId = params.id as string;
-
-  const [deployment, setDeployment] = useState<DeploymentDetail | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const mountedRef = useRef(true);
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
-  const deploymentStatusRef = useRef<string | null>(null);
-
-  const fetchDeployment = useCallback(async () => {
-    if (!mountedRef.current) return;
-
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    try {
-      const res = await fetch(`/api/deployments/${deploymentId}/status`, {
-        cache: "no-store",
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        if (res.status === 404) {
-          if (mountedRef.current) {
-            setError("NOT_FOUND");
-          }
-          return;
-        }
-        throw new Error("Failed to fetch deployment");
-      }
-
-      const data = await res.json();
-      if (mountedRef.current && !controller.signal.aborted) {
-        setDeployment(data);
-        deploymentStatusRef.current = data.status;
-        setError(null);
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      if (!mountedRef.current) return;
-      setError("Failed to load deployment");
-    } finally {
-      if (mountedRef.current && abortControllerRef.current === controller) {
-        setIsLoading(false);
-      }
-    }
-  }, [deploymentId]);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    const init = () => {
-      fetchDeployment();
-    };
-    setTimeout(init, 0);
-
-    intervalRef.current = setInterval(() => {
-      const currentStatus = deploymentStatusRef.current;
-      if (currentStatus && !["RUNNING", "FAILED", "STOPPED"].includes(currentStatus)) {
-        fetchDeployment();
-      }
-    }, 5000);
-
-    return () => {
-      mountedRef.current = false;
-      if (intervalRef.current) clearInterval(intervalRef.current);
-      if (abortControllerRef.current) abortControllerRef.current.abort();
-    };
-  }, [fetchDeployment]);
-
-  const queueReplacement = async (action: "start" | "restart") => {
-    try {
-      const res = await fetch(`/api/deployments/${deploymentId}/${action}`, { method: "POST" });
-      if (!res.ok) throw new Error("Deployment request failed");
-      const { newDeploymentId } = await res.json();
-      router.push(`/dashboard/deployments/${newDeploymentId}`);
-    } catch {
-      alert(`Failed to ${action} deployment`);
-    }
-  };
-
-  const handleStop = async () => {
-    if (!confirm("Stop this deployment? This action cannot be undone.")) return;
-    try {
-      const res = await fetch(`/api/deployments/${deploymentId}/stop`, { method: "POST" });
-      if (!res.ok) throw new Error("Failed to stop");
-      fetchDeployment();
-    } catch {
-      alert("Failed to stop deployment");
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!confirm("Delete this deployment? This action cannot be undone.")) return;
-    try {
-      const res = await fetch(`/api/deployments/${deploymentId}/delete`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed to delete");
-      router.push("/dashboard");
-    } catch {
-      alert("Failed to delete deployment");
-    }
-  };
-
-  const handleOpenLive = () => {
-    if (deployment?.liveUrl) {
-      const url = deployment.commitSha ? `/deployments/${deployment.id}` : deployment.liveUrl;
-      window.open(url, "_blank", "noopener,noreferrer");
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <DashboardLayout title="Deployment" description="Loading deployment details...">
-        <LoadingSkeleton />
-      </DashboardLayout>
-    );
-  }
-
-  if (error === "NOT_FOUND") {
-    return (
-      <DashboardLayout title="Deployment Not Found" description="The requested deployment does not exist.">
-        <NotFoundState onBack={() => router.push("/dashboard")} />
-      </DashboardLayout>
-    );
-  }
-
-  if (error) {
-    return (
-      <DashboardLayout title="Error" description="Failed to load deployment details.">
-        <ErrorState message={error} onRetry={fetchDeployment} />
-      </DashboardLayout>
-    );
-  }
-
-  if (!deployment) {
-    return (
-      <DashboardLayout title="Deployment" description="Loading...">
-        <LoadingSkeleton />
-      </DashboardLayout>
-    );
-  }
-
-  const project = deployment.project;
-
-  return (
-    <DashboardLayout
-      title={`Deployment #${deployment.id.slice(0, 8)}`}
-      description={project ? `${project.name} · ${project.githubRepo}` : "Monitor deployment progress and logs"}
-    >
-      <div className="space-y-6 max-w-7xl mx-auto">
-        {/* Section 1: Deployment Header */}
-        <motion.div
-          initial={{ y: 12 }}
-          animate={{ y: 0 }}
-          transition={{ duration: 0.4 }}
-          className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
-        >
-          <div className="p-5 border-b border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-center gap-4 flex-1 min-w-0">
-              <div className="flex items-center gap-3">
-                <StatusBadge status={deployment.status} />
-                <div className="flex items-center gap-2 text-sm text-zinc-400">
-                  <span className="font-mono">#{deployment.id.slice(0, 12)}</span>
-                </div>
-              </div>
-              {deployment.commitSha ? (
-                <div className="flex flex-wrap gap-2 text-xs text-zinc-400">
-                  <span>{deployment.pullRequest ? `PR #${deployment.pullRequest} preview` : "GitHub push"}</span>
-                  <span className="font-mono">{deployment.gitRef}</span>
-                  <span className="font-mono" title={deployment.commitSha}>{deployment.commitSha.slice(0, 12)}</span>
-                  {deployment.retirementReason && <span>{deployment.retirementReason}</span>}
-                </div>
-              ) : project && (
-                <div className="hidden sm:flex items-center gap-3 text-sm text-zinc-500">
-                  <span className="font-mono bg-white/[0.03] px-2 py-1 rounded border border-white/5">{project.githubRepo}</span>
-                  <span className="px-2 py-1 rounded border border-white/5 bg-white/[0.03] font-mono text-xs">{project.branch}</span>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="hidden sm:flex items-center gap-3 text-xs text-zinc-500 border-l border-white/10 pl-4">
-                <span className="flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  Created {formatRelativeTime(deployment.createdAt)}
-                </span>
-                <span className="flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  Duration: {formatDuration(deployment.startedAt, deployment.completedAt ?? deployment.failedAt)}
-                </span>
-              </div>
-              
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <Link className="rounded-md border border-white/20 px-3 py-2 text-sm hover:underline" href={`/dashboard/deployments/${deployment.id}/copilot`}>
-                  {deployment.status === "FAILED" ? "Analyze failure" : "Copilot"}
-                </Link>
-                {deployment.liveUrl && (
-                  <ActionButton
-                    variant="default"
-                    onClick={handleOpenLive}
-                    icon={<ExternalLink className="w-4 h-4" />}
-                  >
-                    {deployment.pullRequest ? "Open preview" : "Open Live"}
-                  </ActionButton>
-                )}
-                {deployment.status === "STOPPED" && !deployment.retirementReason && (
-                  <ActionButton onClick={() => queueReplacement("start")}>Start</ActionButton>
-                )}
-                {deployment.status === "RUNNING" && (
-                  <ActionButton
-                    variant="ghost"
-                    onClick={() => queueReplacement("restart")}
-                    icon={<RotateCcw className="w-4 h-4" />}
-                  >
-                    Restart
-                  </ActionButton>
-                )}
-                {deployment.status === "RUNNING" && (
-                  <ActionButton
-                    variant="ghost"
-                    onClick={handleStop}
-                    icon={<Square className="w-4 h-4" />}
-                  >
-                    Stop
-                  </ActionButton>
-                )}
-                <ActionButton
-                  variant="danger"
-                  onClick={handleDelete}
-                  icon={<Trash2 className="w-4 h-4" />}
-                >
-                  Delete
-                </ActionButton>
-              </div>
-            </div>
-          </div>
-
-          {project && (
-            <div className="px-5 py-4 border-b border-white/10 bg-white/[0.02] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-sm">
-              <div className="flex items-center gap-3">
-                <span className="text-zinc-500">Repository:</span>
-                <a
-                  href={`${project.githubRepo}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-mono text-white hover:text-cyan-400 transition-colors flex items-center gap-1"
-                >
-                  {project.githubRepo}
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-              <div className="flex items-center gap-3 text-zinc-500">
-                <span className="flex items-center gap-1">
-                  <GitBranch className="w-3.5 h-3.5" />
-                  <span className="font-mono bg-white/[0.03] px-2 py-1 rounded border border-white/5">{project.branch}</span>
-                </span>
-              </div>
-            </div>
-          )}
-        </motion.div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left Column: Pipeline + Info */}
-          <div className="lg:col-span-2 space-y-6">
-            {/* Section 2: Deployment Pipeline */}
-            <motion.div
-              initial={{ y: 20 }}
-              animate={{ y: 0 }}
-              transition={{ duration: 0.4, delay: 0.1 }}
-              className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
-            >
-              <div className="p-5 border-b border-white/10">
-                <h3 className="font-semibold text-white flex items-center gap-2">
-                  <Terminal className="w-5 h-5 text-cyan-400" />
-                  Deployment Pipeline
-                </h3>
-              </div>
-              <div className="p-5">
-                <DeploymentTimelineFromStatus
-                  status={deployment.status}
-                  startedAt={deployment.startedAt}
-                  completedAt={deployment.completedAt}
-                />
-              </div>
-            </motion.div>
-
-            {/* Section 3: Live Log Viewer */}
-            <motion.div
-              initial={{ y: 12 }}
-              animate={{ y: 0 }}
-              transition={{ duration: 0.4, delay: 0.2 }}
-              className="relative"
-            >
-              <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}>
-                <div className="p-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500/20 to-violet-500/20 flex items-center justify-center border border-white/10">
-                      <Terminal className="w-5 h-5 text-blue-400" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold text-white">Live Logs</h3>
-                      <p className="text-xs text-zinc-500 font-mono">Streaming real-time deployment output</p>
-                    </div>
-                  </div>
-                  <Link href={`/dashboard/logs?deploymentId=${deployment.id}`} className="rounded-md border border-white/15 px-3 py-2 text-sm text-cyan-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-cyan-300">
-                    Explore deployment logs
-                  </Link>
-                </div>
-                <DeploymentLogViewer deploymentId={deployment.id} />
-              </div>
-            </motion.div>
-
-            {/* Section 4: Deployment Information */}
-            <motion.div
-              initial={{ y: 20 }}
-              animate={{ y: 0 }}
-              transition={{ duration: 0.4, delay: 0.3 }}
-              className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
-            >
-              <div className="p-5 border-b border-white/10">
-                <h3 className="font-semibold text-white flex items-center gap-2">
-                  <Server className="w-5 h-5 text-cyan-400" />
-                  Deployment Information
-                </h3>
-              </div>
-              <div className="p-5 space-y-4 divide-y divide-white/5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <DeploymentInfoCard
-                    label="Container ID"
-                    value={deployment.containerId || "—"}
-                    icon={<Terminal className="w-5 h-5 text-zinc-400" />}
-                    copyable
-                  />
-                  <DeploymentInfoCard
-                    label="Container Name"
-                    value={deployment.containerName || "—"}
-                    icon={<Server className="w-5 h-5 text-zinc-400" />}
-                    copyable
-                  />
-                  <DeploymentInfoCard
-                    label="Port"
-                    value={deployment.containerPort ? String(deployment.containerPort) : "—"}
-                    icon={<Globe className="w-5 h-5 text-zinc-400" />}
-                  />
-                  <DeploymentInfoCard
-                    label="Image"
-                    value={deployment.imageName || "—"}
-                    icon={<Server className="w-5 h-5 text-zinc-400" />}
-                    copyable
-                  />
-                </div>
-                
-                {(deployment.liveUrl || deployment.project?.githubRepo) && (
-                  <div className="pt-4 border-t border-white/5 space-y-3">
-                    <p className="text-xs text-zinc-500 font-medium uppercase tracking-wider">URLs</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {deployment.liveUrl && (
-                        <DeploymentInfoCard
-                          label="Live URL"
-                          value={deployment.liveUrl}
-                          icon={<Globe className="w-5 h-5 text-emerald-400" />}
-                          href={deployment.liveUrl}
-                        />
-                      )}
-                      {project && (
-                        <DeploymentInfoCard
-                          label="GitHub Repository"
-                          value={`${project.githubRepo}`}
-                          icon={<GitBranch className="w-5 h-5 text-violet-400" />}
-                          href={`${project.githubRepo}`}
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </div>
-
-          {/* Right Column: Environment Variables */}
-          <div className="space-y-6">
-            <motion.div
-              initial={{ y: 20 }}
-              animate={{ y: 0 }}
-              transition={{ duration: 0.4, delay: 0.15 }}
-              className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}
-            >
-              <EnvironmentVariableManager
-                projectId={deployment.projectId}
-              />
-            </motion.div>
-          </div>
-        </div>
-      </div>
-    </DashboardLayout>
-  );
+  const params = useParams<{ id: string }>();
+  return <DeploymentScreen key={params.id} id={params.id} />;
 }

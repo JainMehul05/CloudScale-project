@@ -1,0 +1,42 @@
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const dependencies = vi.hoisted(() => ({ auth: vi.fn(), deployment: vi.fn(), history: vi.fn(), subscribe: vi.fn() }));
+vi.mock("@/lib/auth", () => ({ auth: dependencies.auth }));
+vi.mock("@/lib/prisma", () => ({ prisma: {
+  deployment: { findUnique: dependencies.deployment }, deploymentLog: { findMany: dependencies.history },
+} }));
+vi.mock("@/lib/redis", () => ({ createRedisSubscriber: dependencies.subscribe }));
+
+import { GET } from "./route";
+
+const request = () => new NextRequest("http://localhost/api/deployments/fixture/logs?view=history");
+const context = { params: Promise.resolve({ id: "fixture" }) };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  dependencies.auth.mockResolvedValue({ user: { id: "owner" } });
+  dependencies.deployment.mockResolvedValue({ id: "fixture", logs: "", project: { userId: "owner" } });
+});
+
+describe("saved deployment logs", () => {
+  it("returns redacted owner-only history without opening Redis", async () => {
+    dependencies.history.mockResolvedValue([{ id: "one", stage: "FAILED", message: "Token=example-secret" }]);
+    const response = await GET(request(), context);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const result = await response.json();
+    expect(result.logs[0]).toMatchObject({ id: "one", stage: "FAILED" });
+    expect(result.logs[0].message).not.toContain("example-secret");
+    expect(dependencies.history).toHaveBeenCalledWith(expect.objectContaining({ where: { deploymentId: "fixture" }, take: 250 }));
+    expect(dependencies.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("denies unauthorized and cross-tenant snapshots", async () => {
+    dependencies.auth.mockResolvedValueOnce(null);
+    expect((await GET(request(), context)).status).toBe(401);
+    dependencies.deployment.mockResolvedValue({ id: "fixture", logs: "", project: { userId: "another-user" } });
+    expect((await GET(request(), context)).status).toBe(403);
+    expect(dependencies.history).not.toHaveBeenCalled();
+  });
+});

@@ -232,6 +232,7 @@ async function verifyStream(request, id, marker) {
   for (const [method, path] of [
     ['GET', '/api/projects/' + project.id],
     ['GET', '/api/deployments/' + id + '/logs'],
+    ['GET', '/api/deployments/' + id + '/logs?view=history'],
     ['POST', '/api/deployments/' + id + '/stop'],
     ['DELETE', '/api/deployments/' + id + '/delete'],
   ]) {
@@ -239,6 +240,7 @@ async function verifyStream(request, id, marker) {
     assert.ok([403, 404].includes(response.status), 'tenant isolation: ' + method + ' ' + path);
   }
   const running = await poll(owner, id, 'RUNNING');
+  assert.equal(running.project.name, project.name);
   await verifyRunning(running);
   for (const suffix of ['status', 'logs', 'start', 'stop', 'restart', 'delete']) {
     const method = ['status', 'logs'].includes(suffix) ? 'GET' : suffix === 'delete' ? 'DELETE' : 'POST';
@@ -274,6 +276,9 @@ async function verifyStream(request, id, marker) {
     await poll(owner, failedId, 'FAILED');
     const failed = await prisma.deployment.findUniqueOrThrow({ where: { id: failedId } });
     assert.match(failed.logs, /BUILDING failed/i);
+    const archive = await expectStatus(await owner('/api/deployments/' + failedId + '/logs?view=history'), 200, 'terminal saved history');
+    assert.equal(archive.headers.get('cache-control'), 'private, no-store');
+    assert.ok((await archive.json()).logs.some(row => row.stage === 'FAILED' && /BUILDING failed/i.test(row.message)));
     assert.equal(failed.liveUrl, null);
     assert.equal((await docker.listContainers({ all: true, filters: { label: [
       'cloudscale.testRun=' + run, 'cloudscale.deploymentId=' + failedId,

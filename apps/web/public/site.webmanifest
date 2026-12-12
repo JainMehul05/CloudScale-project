@@ -4,8 +4,8 @@
   "description": "Deploy GitHub repositories as Docker workloads on infrastructure you control.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#141411",
-  "theme_color": "#141411",
+  "background_color": "#080d16",
+  "theme_color": "#080d16",
   "orientation": "portrait-primary",
   "icons": [
     {

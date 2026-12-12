@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
+  Activity,
+  AlertTriangle,
   Plus,
   Loader2,
   Server,
@@ -126,6 +128,10 @@ function EmptyState({ icon: Icon, title, description, actionLabel, onAction, var
 export default function DashboardPage() {
   const [projects, setProjects] = useState<ProjectData[]>([]);
   const [recentDeployments, setRecentDeployments] = useState<DeploymentRecord[]>([]);
+  const [activityRecords, setActivityRecords] = useState<DeploymentRecord[]>([]);
+  const [activityHours, setActivityHours] = useState(24);
+  const [inspectedActivity, setInspectedActivity] = useState<number>();
+  const [activityLoadedAt, setActivityLoadedAt] = useState(0);
   const [deploymentsUnavailable, setDeploymentsUnavailable] = useState(false);
   const [stats, setStats] = useState<StatsData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -196,7 +202,9 @@ export default function DashboardPage() {
       }
       const allDeployments: DeploymentRecord[] = await res.json();
       if (mountedRef.current) {
-        setRecentDeployments(allDeployments.slice(0, 5));
+        setRecentDeployments(allDeployments.slice(0, 6));
+        setActivityRecords(allDeployments.slice(0, 100));
+        setActivityLoadedAt(Date.now());
         setDeploymentsUnavailable(false);
       }
     } catch (error) {
@@ -307,6 +315,22 @@ export default function DashboardPage() {
     { label: "Running", value: stats?.runningDeployments, href: "/dashboard/monitoring" },
     { label: "Failed", value: stats?.failedDeployments, href: "/dashboard/logs" },
   ];
+  const newestFailure = activityRecords.find(row => row.status === "FAILED");
+  const interval = activityHours * 3600000 / 12;
+  const end = activityLoadedAt + 1;
+  const bins = Array.from({ length: 12 }, (_, index) => ({
+    start: end - (12 - index) * interval, total: 0, failed: 0,
+  }));
+  for (const item of activityRecords) {
+    const bin = bins[Math.floor((Date.parse(item.createdAt) - bins[0].start) / interval)];
+    if (!bin) continue;
+    bin.total++;
+    if (item.status === "FAILED") bin.failed++;
+  }
+  const peak = Math.max(1, ...bins.map(bin => bin.total));
+  const inspected = bins.find(bin => bin.start === inspectedActivity) ?? bins.findLast(bin => bin.total > 0) ?? bins[11];
+  const activityTime = (time: number) => new Date(time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const deploymentCount = (count: number) => `${count} ${count === 1 ? "deployment" : "deployments"}`;
 
   return (
     <DashboardLayout
@@ -329,6 +353,36 @@ export default function DashboardPage() {
             </div>)}
           </dl>
         </section>
+
+        {!isDeploymentsLoading && activityRecords.length > 0 && <section className="atlas-overview-flow" aria-label="Recent deployment activity">
+          <figure className="atlas-overview-signal">
+            <div className="workspace-section-heading"><h2><Activity size={18} aria-hidden="true" /> Deployment activity</h2>
+              <div role="group" aria-label="Activity range">{[6, 24].map(hours => (
+                <button key={hours} type="button" aria-pressed={activityHours === hours} onClick={() => {
+                  setActivityHours(hours);
+                  setInspectedActivity(undefined);
+                }}>{hours} h</button>
+              ))}</div>
+            </div>
+            <div className="atlas-overview-bars" role="group" aria-label="Deployment activity intervals">{bins.map(({ start, total, failed }) => <button key={start} type="button"
+              aria-label={`${new Date(start).toLocaleString()}, ${deploymentCount(total)}, ${failed} failed`}
+              aria-pressed={inspected.start === start} onFocus={() => setInspectedActivity(start)}
+              onPointerEnter={() => setInspectedActivity(start)} onClick={() => setInspectedActivity(start)}>
+              <span aria-hidden="true" style={{ height: (total - failed) * 100 / peak + "%" }} />
+              <span aria-hidden="true" style={{ height: failed * 100 / peak + "%" }} />
+            </button>)}</div>
+            <div className="atlas-overview-axis" aria-hidden="true">
+              {[bins[0].start, bins[6].start, end].map(time => <span key={time}>{activityTime(time)}</span>)}
+            </div>
+            <figcaption><span>{activityTime(inspected.start)}–{activityTime(inspected.start + interval)} · {deploymentCount(inspected.total)} · {inspected.failed} failed</span>
+              <span>{bins.reduce((sum, bin) => sum + bin.total, 0)} shown, up to 100 recent records</span></figcaption>
+          </figure>
+          {newestFailure && <aside className="atlas-overview-incident">
+            <h3><AlertTriangle size={18} aria-hidden="true" /> Latest failed deployment</h3>
+            <p>{newestFailure.projectName}</p>
+            <Link href={`/dashboard/deployments/${newestFailure.id}/copilot`}>Analyze failure <ArrowRight size={15} aria-hidden="true" /></Link>
+          </aside>}
+        </section>}
 
         <div className="workspace-overview-grid">
           <section className="workspace-overview-releases" aria-labelledby="overview-releases-title">
