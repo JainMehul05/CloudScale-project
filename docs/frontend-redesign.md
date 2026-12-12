@@ -81,3 +81,9 @@ The delivered implementation and saved tests substantiate the core redesign, ori
 Two limits matter for a literal completion claim. The audit found the pre-redesign Git commit and before screenshots, but did not find a separate restorable source snapshot of the uncommitted Release Press checkpoint. The verification is representative. It did not establish full WCAG 2.2 AA conformance or independently exercise every transient UI state and every motion technique. The high visual quality goal was reviewed against screenshots and independent critique.
 
 During the follow-up audit, this untracked Markdown file was found to contain 20,019 null bytes. This record was restored from the earlier work and the original screenshots, browser reports and suite logs. A copy of the corrupted bytes remains in the D: evidence folder. The working tree contains the review candidate and the audit leaves application code as found.
+
+## Third generation — Relay Atlas
+
+Relay Atlas turns the release story into a live six-stage WebGL2 infrastructure atlas. The workspace follows the same release sequence through a project ledger, evidence-linked pipeline, saved and live logs, monitoring, and a dedicated Copilot investigation desk. The original Release Record assets, designs, and checkpoints remain available for comparison.
+
+The [architecture and design record](ULTIMATE_FRONTEND_ARCHITECTURE.md) covers the three concepts, shader and asset sources, application routes, and five refinement passes. The [release audit](ULTIMATE_FRONTEND_FINAL_AUDIT.md) indexes the rendered before-and-after evidence, regression runs, and release limits.

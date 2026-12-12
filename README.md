@@ -12,6 +12,18 @@ CloudScale is a cloud-native Platform-as-a-Service (PaaS) that allows developers
 - Start, stop, restart, and delete controls for owned deployments
 - NextAuth accounts, email verification, session revocation, and project ownership
 - GitHub App integration, branch-triggered deployments, and pull-request previews
+- Saved worker logs, deployment pipeline inspection, and tenant-scoped monitoring
+- Optional local Deployment Copilot with cited evidence and approval-gated recovery
+
+## Relay Atlas
+
+The landing page follows a GitHub release through six interactive WebGL stages. The same release model carries into the signed-in workspace, where operators can inspect pipeline events, saved and live logs, and Copilot evidence. Reduced-motion and graphics-unavailable modes retain all six stages through responsive posters.
+
+![Relay Atlas desktop landing page](docs/media/relay-atlas-desktop.jpg)
+
+These workspace previews were captured from local fixtures. [Failed deployment](apps/web/public/atlas/deployment.webp) · [Monitoring](apps/web/public/atlas/monitoring.webp) · [Copilot investigation](apps/web/public/atlas/copilot.webp)
+
+See the [frontend architecture](docs/ULTIMATE_FRONTEND_ARCHITECTURE.md), [design history](docs/frontend-redesign.md), and [release audit](docs/ULTIMATE_FRONTEND_FINAL_AUDIT.md).
 
 ## Tech Stack
 
@@ -36,7 +48,7 @@ CloudScale is a cloud-native Platform-as-a-Service (PaaS) that allows developers
 
 ## Local setup
 
-Use Node.js 24 and npm workspaces. Docker Desktop must expose its Linux engine. The web build uses system font fallbacks and Webpack so it can compile without fetching web fonts.
+Use Node.js 24 and npm workspaces. Docker Desktop must expose its Linux engine. The web build uses a locally hosted font and Webpack, so it can compile without fetching web fonts.
 
 Run `npm ci` from the root. Configure the environment below before starting the stack. For local Compose development, bring up PostgreSQL and Redis with `docker compose up -d postgres redis`, load the local database URL in your shell, and apply migrations before starting the web app and worker. Set the Docker socket and health-check host to match the environment when running the worker outside Compose.
 
