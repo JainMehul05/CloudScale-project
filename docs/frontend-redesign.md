@@ -87,3 +87,9 @@ During the follow-up audit, this untracked Markdown file was found to contain 20
 Relay Atlas turns the release story into a live six-stage WebGL2 infrastructure atlas. The workspace follows the same release sequence through a project ledger, evidence-linked pipeline, saved and live logs, monitoring, and a dedicated Copilot investigation desk. The original Release Record assets, designs, and checkpoints remain available for comparison.
 
 The [architecture and design record](ULTIMATE_FRONTEND_ARCHITECTURE.md) covers the three concepts, shader and asset sources, application routes, and five refinement passes. The [release audit](ULTIMATE_FRONTEND_FINAL_AUDIT.md) indexes the rendered before-and-after evidence, regression runs, and release limits.
+
+## Fourth generation — Living Infrastructure
+
+Carbon Aperture recasts the original WebGL2 instrument in carbon, neutral metal and a restrained sulfur signal. Native scrolling moves the camera and assemblies through one reversible lifecycle, with a leader line to each active component. Instrument Sans and IBM Plex Mono unify the public experience and the calmer operator workspace. The previous art, renderer mode, checkpoint and evidence remain available.
+
+The [Living Infrastructure architecture](LIVING_INFRASTRUCTURE_ARCHITECTURE.md) explains the selected study, animation ownership and fallback strategy. The [release audit](LIVING_INFRASTRUCTURE_FINAL_AUDIT.md) records the before-and-after evidence and test outcomes.

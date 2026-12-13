@@ -15,15 +15,15 @@ CloudScale is a cloud-native Platform-as-a-Service (PaaS) that allows developers
 - Saved worker logs, deployment pipeline inspection, and tenant-scoped monitoring
 - Optional local Deployment Copilot with cited evidence and approval-gated recovery
 
-## Relay Atlas
+## Living Infrastructure
 
-The landing page follows a GitHub release through six interactive WebGL stages. The same release model carries into the signed-in workspace, where operators can inspect pipeline events, saved and live logs, and Copilot evidence. Reduced-motion and graphics-unavailable modes retain all six stages through responsive posters.
+Scroll through six WebGL2 chapters, from the selected Git revision to an approved recovery. The camera, components and technical labels move together. The signed-in workspace lets operators inspect actual pipeline events, saved and live logs, runtime signals and Copilot evidence. All six explanations and responsive illustrations remain available in reduced-motion and graphics-unavailable modes.
 
-![Relay Atlas desktop landing page](docs/media/relay-atlas-desktop.jpg)
+![Living Infrastructure desktop landing page](docs/media/living-infrastructure-desktop.jpg)
 
-These workspace previews were captured from local fixtures. [Failed deployment](apps/web/public/atlas/deployment.webp) · [Monitoring](apps/web/public/atlas/monitoring.webp) · [Copilot investigation](apps/web/public/atlas/copilot.webp)
+These workspace previews were captured from local fixtures. [Failed deployment](apps/web/public/living/deployment.webp) · [Monitoring](apps/web/public/living/monitoring.webp) · [Logs Explorer](apps/web/public/living/logs.webp) · [Copilot investigation](apps/web/public/living/copilot.webp)
 
-See the [frontend architecture](docs/ULTIMATE_FRONTEND_ARCHITECTURE.md), [design history](docs/frontend-redesign.md), and [release audit](docs/ULTIMATE_FRONTEND_FINAL_AUDIT.md).
+See the [frontend architecture](docs/LIVING_INFRASTRUCTURE_ARCHITECTURE.md), [design history](docs/frontend-redesign.md), and [release audit](docs/LIVING_INFRASTRUCTURE_FINAL_AUDIT.md).
 
 ## Tech Stack
 
