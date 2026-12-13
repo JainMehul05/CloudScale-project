@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const studio = process.env.CLOUDSCALE_STUDIO_TOOLS || 'D:/Codex-Creative-Studio/tools';
@@ -48,6 +49,9 @@ async function reviewActions(page, base, deployment, deploymentId) {
   const select = page.getByRole('button', { name: /Rebuild this production revision/ });
   await select.click();
   await page.getByText(option.revision, { exact: true }).waitFor();
+  const details = page.locator('.copilot-proposal dl');
+  await details.getByText('Deployment under review', { exact: true }).waitFor();
+  await details.getByText(deploymentId, { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Approve redeploy', exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(process.env.CLOUDSCALE_PHASE8_EVIDENCE || 'D:/CloudScale-workspace/test-artifacts/phase8', 'copilot-approval-fixture.png') });
   assert.deepEqual(decisions, []);
@@ -60,6 +64,28 @@ async function reviewActions(page, base, deployment, deploymentId) {
   assert.deepEqual(decisions, ['reject', 'approve']);
   await page.unroute(actionEndpoint);
   console.log('PASS approval controls and verification polling with a deterministic browser fixture');
+}
+
+async function reviewMonitoringLabels(page, base, deploymentId) {
+  const ids = [deploymentId, randomUUID()];
+  const time = new Date().toISOString();
+  const endpoint = /\/api\/monitoring(?:\?.*)?$/;
+  await page.route(endpoint, route => route.fulfill({ json: {
+    generatedAt: time, counts: { RUNNING: 2 }, durationP95: null, deployments: [], failures: [],
+    timeline: [{ from: time, succeeded: 2, failed: 0, other: 0 }],
+    resources: ids.map(id => ({ id, projectName: 'Same fixture project',
+      samples: [{ at: time, cpuPercent: 0, memoryBytes: 16777216, limitBytes: 536870912 }] })),
+  } }));
+  try {
+    await page.goto(base + '/dashboard/monitoring');
+    const samples = page.getByRole('region', { name: 'Workload resources' });
+    for (const id of ids) {
+      const link = samples.getByRole('link', { name: `Same fixture project Release ${id.slice(0, 8)}`, exact: true });
+      await link.waitFor();
+      assert.equal(await link.getAttribute('href'), `/dashboard/deployments/${id}`);
+    }
+  } finally { await page.unroute(endpoint); }
+  console.log('PASS distinct release labels and destinations for same-project workload samples');
 }
 
 async function main() {
@@ -93,7 +119,11 @@ async function main() {
     await page.goto(base + deployment);
     await page.getByText('Saved history', { exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Build failed', exact: true }).waitFor();
-    await page.getByRole('region', { name: 'Deployment pipeline' }).getByText(/unknown instruction/i).waitFor();
+    const pipeline = page.getByRole('region', { name: 'Deployment pipeline' });
+    await pipeline.getByText(/unknown instruction/i).waitFor();
+    for (const stage of ['Start', 'Health check', 'Run']) {
+      await pipeline.getByRole('button', { name: new RegExp(`^${stage} Not reached$`, 'i') }).waitFor();
+    }
     await page.getByRole('button', { name: 'Jump to latest log' }).click();
     await page.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0); });
     await page.screenshot({ path: path.join(evidence, 'failed-deployment-1440.png') });
@@ -130,6 +160,18 @@ async function main() {
     await citation.click();
     assert.match(await page.locator(':target').innerText(), /^\[E\d+\]/);
     await page.screenshot({ path: path.join(evidence, 'copilot-evidence-1440.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { history.replaceState(history.state, '', location.pathname + location.search); });
+    await citation.click();
+    await page.waitForFunction(() => {
+      const source = document.querySelector('details:target[open]');
+      const summary = source?.querySelector('summary');
+      if (!summary || document.activeElement !== source) return false;
+      const rect = summary.getBoundingClientRect();
+      return summary.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    });
+    await page.screenshot({ path: path.join(evidence, 'copilot-evidence-390.png') });
+    await page.setViewportSize({ width: 1440, height: 920 });
     await page.getByRole('button', { name: 'New conversation' }).click();
     await page.getByRole('button', { name: /What Dockerfile instruction/ }).click();
     await page.getByRole('heading', { name: 'What to check next' }).waitFor();
@@ -170,13 +212,14 @@ async function main() {
     })).violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })));
     await fs.writeFile(path.join(evidence, 'deployment-empty-logs-axe.json'), JSON.stringify(contrast, null, 2));
     assert.deepEqual(contrast, []);
+    await reviewMonitoringLabels(page, base, deploymentId);
     const guest = await browser.newContext();
     try {
-      const visitor = await guest.newPage();
-      await visitor.goto(base + deployment + '/copilot');
-      await visitor.waitForURL(/\/auth\/signin/);
       assert.equal((await guest.request.get(base + copilot, { maxRedirects: 0 })).status(), 401);
       assert.equal((await guest.request.get(savedLogs, { maxRedirects: 0 })).status(), 401);
+      const visitor = await guest.newPage();
+      await visitor.goto(base + deployment + '/copilot', { waitUntil: 'commit' });
+      await visitor.waitForURL(/\/auth\/signin/, { waitUntil: 'commit' });
     } finally { await guest.close(); }
     assert.deepEqual(errors, []);
     console.log('PASS Chromium real-model build diagnosis, cancellation, citation, history, delete and four axe scans');

@@ -30,10 +30,25 @@ void main() {
     // Telemetry meters stretch from their socket. Each bar has its own phase.
     pos.y = 0.73 + (pos.y - 0.73) * (1.0 + selectedWeight * (0.22 + 0.22 * sin(uTime * 3.3 + aPart.y * 4.0)));
   } else {
+#ifdef LIVING_SCENE
+    // Traces are engraved into the chassis. Only assemblies can move.
+    if (vKind != 2) {
+      pos.y += aPart.y * selectedWeight;
+      if (vStage == 0) pos.z -= 0.12 * aPart.y * selectedWeight;
+      if (vStage == 1) pos.z -= 0.20 * aPart.y * selectedWeight;
+      if (vStage == 2) {
+        pos.x += (pos.x - 2.18) * (selectedWeight * 0.22);
+        pos.y += aPart.y * uStages[5] * 0.26;
+      }
+      if (vStage == 4) pos.z += selectedWeight * (pos.x - 0.80) * 0.26;
+      if (vStage == 5) pos.x += selectedWeight * aPart.y * 0.38;
+    }
+#else
     pos.y += aPart.y * selectedWeight;
     if (vStage == 2) pos.x += (pos.x - 2.18) * (selectedWeight * 0.19);
     if (vStage == 4) pos.z += selectedWeight * (pos.x - 0.80) * 0.19;
     if (vStage == 5) pos.x += selectedWeight * aPart.y * 0.38;
+#endif
   }
   vWorld = pos;
   vNormal = aNormal;
@@ -51,6 +66,10 @@ precision highp float;
 uniform float uTime;
 uniform float uDetail;
 uniform vec3 uEye;
+#ifdef LIVING_SCENE
+uniform vec2 uFocus;
+uniform float uIncident;
+#endif
 in vec3 vWorld;
 in vec3 vNormal;
 in vec3 vColor;
@@ -74,6 +93,54 @@ float contact(vec2 p, vec2 center, vec2 halfSize) {
   return 1.0 - smoothstep(0.0, 0.30, length(max(abs(p - center) - halfSize, vec2(0.0))));
 }
 
+#ifdef LIVING_SCENE
+const vec3 signal = vec3(0.83, 0.88, 0.58);
+const vec3 incident = vec3(1.0, 0.55, 0.40);
+const vec3 titanium = vec3(0.95, 0.97, 0.91);
+
+vec3 livingMaterial(vec3 normal, vec3 viewer) {
+  vec3 key = normalize(vec3(-0.64 + uFocus.x * 0.056, 0.81, 0.52 + uFocus.y * 0.050));
+  vec3 rim = normalize(vec3(0.73, 0.43, -0.57));
+  float light = max(dot(normal, key), 0.0);
+  float edge = max(dot(normal, rim), 0.0);
+  float alignment = max(dot(normalize(viewer + key), normal), 0.0);
+  float grazing = pow(1.0 - clamp(dot(normal, viewer), 0.0, 1.0), 3.5);
+  float surface = dot(vColor, vec3(0.28, 0.53, 0.19));
+  float roughness = vKind == 4 ? 37.0 : 18.0;
+  float reflection = pow(alignment, roughness) * 0.20 + pow(alignment, 4.0) * 0.085;
+  float beam = 1.0 - smoothstep(0.7, 4.3, length(vWorld.xz - uFocus));
+  float occlusion = mix(0.63, 1.0, smoothstep(0.03, 0.85, vWorld.y));
+  vec3 color = mix(vec3(surface * 0.76, surface * 0.79, surface * 0.78), vec3(surface) * titanium, max(normal.y, 0.0));
+  color *= (0.25 + 0.69 * light + 0.29 * edge + 0.25 * beam) * occlusion;
+  color += titanium * (reflection + 0.075 * edge + 0.047 * grazing);
+  if (vKind == 1) {
+    vec2 p = vWorld.xz;
+    float shadow = max(contact(p, vec2(-3.72,-0.75), vec2(1.14,0.90)),
+      contact(p, vec2(-0.74,-0.92), vec2(1.56,1.23)));
+    shadow = max(max(shadow, contact(p, vec2(2.18,-0.79), vec2(1.25,1.15))),
+      contact(p, vec2(0.80,1.63), vec2(1.02,0.61)));
+    color *= 1.0 - shadow * 0.36 * abs(normal.y);
+    float etch = grid(p, 0.43) * 0.028 + grid(p, 1.72) * 0.03;
+    color += vec3(0.69, 0.74, 0.68) * etch * abs(normal.y);
+  }
+  if (uDetail > 0.5 && vKind <= 4) {
+    vec2 grain = vec2(vWorld.x + 0.55 * vWorld.y, vWorld.z + 0.27 * vWorld.y);
+    vec2 brushed = floor(grain * vec2(16.0, 118.0));
+    float grainWeight = 1.0 - smoothstep(0.15, 0.85, fwidth(grain.y * 118.0));
+    color *= 1.0 + (hash(brushed) - 0.5) * 0.12 * grainWeight;
+  }
+  if (vKind == 4 && vStage == 4 && vColor.r > vColor.b) color += incident * vActive * 0.16;
+  if (vKind >= 5) {
+    vec3 hue = vColor.r > vColor.b ? mix(signal, incident, max(uIncident, vStage == 5 ? 0.78 : 0.25)) : signal;
+    float rackFault = vStage == 2 ? uIncident * (1.0 - smoothstep(0.08, 0.24, abs(vWorld.x - 2.012))) : 0.0;
+    hue = mix(hue, incident, rackFault);
+    float pulse = 0.96 + 0.04 * sin(uTime * 3.0 + vWorld.x * 2.0);
+    color = mix(color * 0.67, hue * pulse, 0.17 + 0.67 * max(vActive, rackFault));
+  }
+  return color;
+}
+#endif
+
 void main() {
   if (vKind == 3) {
     vec2 p = vWorld.xz;
@@ -82,7 +149,12 @@ void main() {
     float shadow = exp(-length((p-vec2(0.7, 0.48)) * vec2(0.36, 0.61)) * 2.8);
     float lattice = grid(p, 0.5) * 0.19 + grid(p, 2.0) * 0.18;
     float alpha = max(0.0, min(0.72, vignette * (0.12 + illumination * 0.34 + lattice)));
+#ifdef LIVING_SCENE
+    vec3 ground = mix(vec3(0.044, 0.047, 0.042), vec3(0.23, 0.25, 0.21), lattice * 0.36);
+    alpha *= 0.65;
+#else
     vec3 ground = mix(vec3(0.025, 0.043, 0.061), vec3(0.16, 0.28, 0.34), lattice);
+#endif
     ground *= (1.0 - shadow * 0.9);
     outColor = vec4(ground * alpha, alpha);
     return;
@@ -93,16 +165,25 @@ void main() {
     float edge = 1.0 - smoothstep(0.07, 0.40, middle);
     float halo = 1.0 - smoothstep(0.12, 0.97, middle);
     float flow = 0.46 + smoothstep(0.40, 0.93, sin(vUV.x * 5.5 - uTime * 4.2)) * 0.54;
+#ifdef LIVING_SCENE
+    vec3 hue = vColor.r > vColor.b ? incident : signal;
+    float opacity = (0.11 + 0.88 * vActive * flow) * (halo * 0.16 + edge * 0.84);
+    outColor = vec4(mix(vec3(0.31, 0.35, 0.29), hue, vActive) * opacity, opacity);
+#else
     float opacity = (halo * 0.18 + edge * 0.68) * (0.55 + vActive * (flow * 0.84 + 0.13));
     opacity = min(opacity, 1.0);
     outColor = vec4(mix(vColor * 0.6, vColor, vActive) * opacity, opacity);
+#endif
     return;
   }
 
   vec3 normal = normalize(vNormal);
+  vec3 viewer = normalize(uEye - vWorld);
+#ifdef LIVING_SCENE
+  outColor = vec4(livingMaterial(normal, viewer), 1.0);
+#else
   vec3 key = normalize(vec3(-0.57, 1.0, 0.54));
   vec3 rim = normalize(vec3(0.79, 0.48, -0.68));
-  vec3 viewer = normalize(uEye - vWorld);
   float direct = max(dot(normal, key), 0.0);
   float fill = max(dot(normal, rim), 0.0);
   float fleck = vKind == 4 ? 27.0 : 19.0;
@@ -134,5 +215,6 @@ void main() {
     color += tint * vActive * (0.02 + graze * 0.09);
   }
   outColor = vec4(color, 1.0);
+#endif
 }
 `;

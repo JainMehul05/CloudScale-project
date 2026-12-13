@@ -130,7 +130,7 @@ function OverviewPanel({ data }: { data: Overview }) {
             const percent = Math.round(Math.min(1, sample.memoryBytes / sample.limitBytes) * 100);
             const memory = Math.round(sample.memoryBytes / 1048576) + " / " + Math.round(sample.limitBytes / 1048576) + " MiB";
             return <li key={row.id}>
-              <div><Link href={deploymentPath(row.id)}>{row.projectName}</Link>
+              <div><Link href={deploymentPath(row.id)}>{row.projectName} <code>Release {row.id.slice(0, 8)}</code></Link>
                 <time dateTime={new Date(sample.at).toISOString()}>{dateTime(new Date(sample.at))}</time></div>
               <p><span>CPU</span> <strong>{sample.cpuPercent.toFixed(1)}%</strong></p>
               <div className="atlas-resource-memory">

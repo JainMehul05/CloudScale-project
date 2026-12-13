@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Box, GitBranch, Radio, ScanSearch } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Wordmark } from "./Wordmark";
 
 export function AccountLayout({ title, description, children }: { title: string; description: string; children: ReactNode }) {
@@ -17,16 +17,10 @@ export function AccountLayout({ title, description, children }: { title: string;
           {children}
         </div>
       </main>
-      <aside className="account-aside" aria-label="CloudScale deployment workflow">
-        <div className="account-aside-art" aria-hidden="true"><i /><i /><i /><i /></div>
+      <aside className="account-aside" aria-hidden="true">
+        <div className="account-aside-art" />
         <div className="account-aside-copy">
-          <p className="account-aside-title">From revision<br />to recovery.</p>
-          <div className="account-aside-pipeline">
-            <span><GitBranch size={16} aria-hidden="true" /> Source</span><ArrowRight size={13} aria-hidden="true" />
-            <span><Box size={16} aria-hidden="true" /> Build</span><ArrowRight size={13} aria-hidden="true" />
-            <span><Radio size={16} aria-hidden="true" /> Release</span><ArrowRight size={13} aria-hidden="true" />
-            <span><ScanSearch size={16} aria-hidden="true" /> Investigate</span>
-          </div>
+          <p className="account-aside-title">Trace a release<br />to its source.</p>
         </div>
       </aside>
     </div>

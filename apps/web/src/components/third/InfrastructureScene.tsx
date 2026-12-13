@@ -1,23 +1,28 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { infrastructureRenderer } from "./infrastructure-renderer";
+import { infrastructureRenderer, writeStageWeights } from "./infrastructure-renderer";
+import { lastChapter, type LivingTimeline, type ProjectedAnchor } from "./living-timeline";
 
 type Props = {
   stage: number;
   className?: string;
   onReadyChange?: (ready: boolean) => void;
+  timeline?: LivingTimeline;
+  onProjection?: (anchor: ProjectedAnchor, index: number) => void;
 };
 
 const stageIndex = (value: number) => Number.isInteger(value) && value >= 0 && value < 6 ? value : 0;
 
-export default function InfrastructureScene({ stage, className, onReadyChange }: Props) {
+export default function InfrastructureScene({ stage, className, onReadyChange, timeline, onProjection }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef(stageIndex(stage));
   const callbackRef = useRef(onReadyChange);
+  const projectionRef = useRef(onProjection);
   const updateRef = useRef<() => void>(null);
 
   useEffect(() => { callbackRef.current = onReadyChange; }, [onReadyChange]);
+  useEffect(() => { projectionRef.current = onProjection; }, [onProjection]);
   useEffect(() => {
     stageRef.current = stageIndex(stage);
     updateRef.current?.();
@@ -76,15 +81,25 @@ export default function InfrastructureScene({ stage, className, onReadyChange }:
       }
       const mix = reduced.matches ? 1 : 1 - Math.exp(-elapsed / 148);
       let converging = false;
-      for (let i = 0; i < stages.length; i++) {
-        const target = stageRef.current === i ? 1 : 0;
-        stages[i] += (target - stages[i]) * mix;
-        if (Math.abs(target - stages[i]) > 0.001) converging = true;
+      const progress = timeline ? timeline.read() * lastChapter : undefined;
+      if (progress !== undefined) writeStageWeights(progress, stages);
+      else {
+        for (let i = 0; i < stages.length; i++) {
+          const target = stageRef.current === i ? 1 : 0;
+          stages[i] += (target - stages[i]) * mix;
+          if (Math.abs(target - stages[i]) > 0.001) converging = true;
+        }
       }
       easedX += ((reduced.matches ? 0 : pointerX) - easedX) * mix;
       easedY += ((reduced.matches ? 0 : pointerY) - easedY) * mix;
       if (!reduced.matches) sceneTime += elapsed / 1000;
-      renderer.draw({ stages, pointerX: easedX, pointerY: easedY, time: reduced.matches ? 0 : sceneTime, aspect: width / height });
+      const aspect = width / height;
+      renderer.draw({ stages, pointerX: easedX, pointerY: easedY, time: reduced.matches ? 0 : sceneTime, aspect });
+      if (progress !== undefined) {
+        const index = Math.round(progress);
+        const anchor = renderer.projectStage(index);
+        if (anchor) projectionRef.current?.(anchor, index);
+      }
       if (!ready) {
         canvas.dataset.sceneState = "ready";
         setReady(true);
@@ -99,7 +114,7 @@ export default function InfrastructureScene({ stage, className, onReadyChange }:
     function initialize() {
       idle = 0;
       if (!canvas || disposed || unable || lost || !inView || document.hidden) return;
-      renderer = infrastructureRenderer(canvas);
+      renderer = timeline ? infrastructureRenderer(canvas, { look: "living" }) : infrastructureRenderer(canvas);
       if (!renderer) {
         unable = true;
         canvas.dataset.sceneState = "fallback";
@@ -194,6 +209,7 @@ export default function InfrastructureScene({ stage, className, onReadyChange }:
     canvas.addEventListener("pointercancel", resetPointer);
     canvas.addEventListener("pointerup", resetPointer);
     updateRef.current = () => wake(2800);
+    const stopTimeline = timeline?.subscribe(() => wake(800));
     wake(2400);
 
     return () => {
@@ -211,9 +227,10 @@ export default function InfrastructureScene({ stage, className, onReadyChange }:
       canvas.removeEventListener("pointercancel", resetPointer);
       canvas.removeEventListener("pointerup", resetPointer);
       renderer?.dispose();
+      stopTimeline?.();
       updateRef.current = null;
     };
-  }, []);
+  }, [timeline]);
 
   return <canvas
     ref={canvasRef}

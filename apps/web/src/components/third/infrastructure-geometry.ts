@@ -1,5 +1,6 @@
 type Point = readonly [number, number, number];
 type Material = readonly [color: number, finish: number, stage: number, lift: number];
+type Anchor = { point: Point; lift: number; meter?: boolean };
 
 export const stride = 13;
 
@@ -101,6 +102,16 @@ const cyan = 0x75e5ff;
 const amber = 0xffae8b;
 const silver = 0xaabfcc;
 
+// Each point is a visible surface on the associated assembly, with its shader lift.
+export const infrastructureAnchors: ReadonlyArray<ReadonlyArray<Anchor>> = [
+  [{ point: [-4.42, 1.078, -1.26], lift: 1.01 }, { point: [-3.03, 1.082, -0.24], lift: 1.01 }],
+  [{ point: [-0.75, 1.807, -0.92], lift: 1.34 }, { point: [-0.49, 1.382, 0.04], lift: 0.96 }],
+  [{ point: [2.18, 2.03, -0.79], lift: 0.62 }, { point: [2.012, 1.247, 0.099], lift: 0.62 }],
+  [{ point: [4.39, 0.9789, 0.17], lift: 1.31, meter: true }, { point: [3.89, 1.0416, -0.75], lift: 1.64, meter: true }],
+  [{ point: [0.78, 0.788, 1.59], lift: 0.54 }, { point: [1.30, 0.788, 1.59], lift: 0.91 }],
+  [{ point: [-2.36, 0.766, 1.72], lift: 0.66 }, { point: [-3.60, 0.766, 1.72], lift: 0 }],
+];
+
 function source(mesh: Mesh) {
   mesh.plate(-3.72, 0.39, -0.75, 2.36, 0.23, 2.05, 0.25, steel(0x263443));
   for (let i = 0; i < 3; i++) {
@@ -194,6 +205,41 @@ function recovery(mesh: Mesh) {
   }
 }
 
+function machineDetails(mesh: Mesh) {
+  const seam = steel(0x233235);
+  const edge = steel(0x778b88);
+  // Cutouts, stiffeners, and guide ribs stay on the existing six-module chassis.
+  for (let i = 0; i < 12; i++) {
+    const x = -4.86 + i * 0.88;
+    mesh.cuboid(x, 0.105, 2.997, 0.38, 0.047, 0.019, seam);
+  }
+  for (const x of [-4.82, 4.82]) {
+    mesh.plate(x, 0.408, 1.95, 0.67, 0.045, 0.34, 0.06, edge);
+    mesh.cuboid(x, 0.454, 1.95, 0.48, 0.013, 0.06, seam);
+  }
+  for (let i = 0; i < 10; i++) {
+    const x = -1.79 + i * 0.223;
+    mesh.cuboid(x, 0.594, 0.32, 0.084, 0.075, 0.09, seam);
+  }
+  for (let i = 0; i < 3; i++) {
+    const y = 0.931 + i * 0.226;
+    const lift = 0.20 + i * 0.38;
+    for (let j = 0; j < 4; j++) {
+      const z = -1.48 + j * 0.23;
+      mesh.trace([[-1.73, y, z], [-1.31, y, z], [-1.04, y, z + 0.17], [0.19, y, z + 0.17]],
+        0.019, steel(0x455550, 1, lift));
+    }
+  }
+  for (let i = 0; i < 6; i++) {
+    const z = -1.36 + i * 0.24;
+    mesh.cuboid(2.63, 0.586, z, 0.05, 0.16, 0.09, steel(0x607276, 2, 0.93));
+  }
+  for (let i = 0; i < 8; i++) {
+    const z = -1.46 + i * 0.22;
+    mesh.cuboid(-4.835, 0.534, z, 0.033, 0.073, 0.08, edge);
+  }
+}
+
 function routing(mesh: Mesh) {
   const line = (color: number, stage: number, points: ReadonlyArray<Point>, width = 0.085) =>
     mesh.trace(points, width, [color, finish.signal, stage, 0]);
@@ -210,7 +256,7 @@ function routing(mesh: Mesh) {
   }
 }
 
-export function infrastructureGeometry() {
+export function infrastructureGeometry(living = false) {
   const ground = new Mesh(), chassis = new Mesh(), traces = new Mesh();
   ground.quad([-24, -0.08, -24], [24, -0.08, -24], [24, -0.08, 24], [-24, -0.08, 24], up, [0, finish.ground, none, 0]);
 
@@ -238,6 +284,7 @@ export function infrastructureGeometry() {
   telemetry(chassis);
   evidence(chassis);
   recovery(chassis);
+  if (living) machineDetails(chassis);
   routing(traces);
   return [ground, chassis, traces].map(mesh => new Float32Array(mesh.values));
 }

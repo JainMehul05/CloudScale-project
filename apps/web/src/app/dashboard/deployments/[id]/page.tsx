@@ -33,13 +33,14 @@ function StageMap({ current, entries }: { current: DeploymentStatus; entries: De
     <ol>
       {pipeline.map(([id, label], position) => {
         const observed = entries.some(entry => entry.stage === id);
+        const remaining = index >= 0 && position > index ? (failure ? "not-reached" : "pending") : "unknown";
         const state = id === failure ? "failed" : id === current ? (id === "RUNNING" ? "ready" : "active") :
-          observed ? "recorded" : index >= 0 && position > index ? "pending" : "unknown";
+          observed ? "recorded" : remaining;
         return <li key={id} data-state={state}>
           <button type="button" aria-pressed={selected === id} onClick={() => setSelection(id)}>
             <span>{state === "ready" ? <Check size={14} aria-hidden="true" /> :
               state === "failed" ? <AlertTriangle size={14} aria-hidden="true" /> : <i aria-hidden="true" />}</span>
-            <strong>{label}</strong><small>{state === "unknown" ? "Unrecorded" : state}</small>
+            <strong>{label}</strong><small>{state === "unknown" ? "Unrecorded" : state === "not-reached" ? "Not reached" : state}</small>
           </button>
         </li>;
       })}

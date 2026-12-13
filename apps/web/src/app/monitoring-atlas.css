@@ -1,14 +1,14 @@
 .atlas-ops {
-  --ops-good: #81d8c2;
+  --ops-good: #a9cd9a;
   --ops-incident: var(--incident, #ff9b91);
-  --ops-signal: var(--signal, #9bdcff);
-  --ops-other: #9aaac4;
+  --ops-signal: var(--signal, #dbe89c);
+  --ops-other: #a0a694;
   --ops-mono: var(--font-mono, ui-monospace), Consolas, monospace;
   display: grid;
   gap: 16px;
   min-width: 0;
   max-width: 1240px;
-  color: var(--ink-text, #eef5ff);
+  color: var(--ink-text, #f1f0e5);
 }
 .atlas-ops :is(a, button, select, input, summary):focus-visible {
   outline: 2px solid var(--ops-signal);
@@ -171,7 +171,7 @@
   min-height: 36px;
   padding: 9px 0;
 }
-.atlas-chart-selection span { color: var(--ink-text, #eef5ff); }
+.atlas-chart-selection span { color: var(--ink-text, #f1f0e5); }
 .atlas-note { margin: 0; padding: 0 16px 12px; color: #e9bf85; font-size: 12px; }
 .atlas-empty { padding: 18px 16px; color: var(--surface-muted); font-size: 13px; overflow-wrap: anywhere; }
 .atlas-empty-chart, .atlas-empty-logs { display: grid; justify-items: center; align-content: center; gap: 10px; min-height: 169px; text-align: center; }
@@ -198,6 +198,7 @@
 .atlas-state-failed { color: var(--ops-incident); }
 .atlas-state-queued { color: var(--ops-signal); }
 .atlas-resources li { grid-template-columns: minmax(0,1fr) minmax(65px,auto) minmax(120px,.72fr); }
+.atlas-resources a code { display:inline-block; color:var(--ops-signal); font:11px/1.5 var(--ops-mono); margin-inline-start:6px; }
 .atlas-resources span { color: var(--surface-muted); font-size: 12px; }
 .atlas-resources strong { font: 500 12px var(--ops-mono); }
 .atlas-resource-memory { display: grid; grid-template-columns: repeat(2,minmax(0,max-content)); gap: 4px 8px; }
@@ -217,7 +218,7 @@
   background: var(--surface-input);
   color: var(--surface-muted);
 }
-.atlas-log-search input.atlas-field { padding-inline: 0 2px; min-height: 40px; border: 0; background: transparent; color: var(--ink-text, #eef5ff); }
+.atlas-log-search input.atlas-field { padding-inline: 0 2px; min-height: 40px; border: 0; background: transparent; color: var(--ink-text, #f1f0e5); }
 .atlas-log-search input.atlas-field::placeholder { color: var(--surface-muted); opacity: 1; }
 .atlas-log-search button.atlas-button { min-height: 40px; margin: -1px -1px -1px 0; border-start-start-radius: 0; border-end-start-radius: 0; color: var(--ops-signal); }
 .atlas-log-controls { display: flex; flex-wrap: wrap; gap: 7px; }

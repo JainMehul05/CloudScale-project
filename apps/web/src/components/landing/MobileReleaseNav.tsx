@@ -15,7 +15,7 @@ export function MobileReleaseNav({ repository }: { repository: string }) {
     }}>
       <summary><Menu size={20} aria-hidden="true" /><span className="sr-only">Navigation</span></summary>
       <nav aria-label="Mobile navigation">
-        <a href="#workflow" onClick={close}>Workflow</a>
+        <a href="#connect" onClick={close}>Lifecycle</a>
         <a href="#capabilities" onClick={close}>Workspace</a>
         <a href={repository} onClick={close}>GitHub <ArrowUpRight size={14} aria-hidden="true" /></a>
       </nav>

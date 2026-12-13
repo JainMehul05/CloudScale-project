@@ -91,6 +91,8 @@ export function CopilotActions({ deploymentId }: { deploymentId: string }) {
     {proposal && !result && <div className="copilot-proposal">
       <h4>{proposal.label}</h4>
       <dl>
+        <div><dt>Deployment under review</dt><dd><code>{deploymentId}</code></dd></div>
+        {proposal.sourceDeploymentId !== deploymentId && <div><dt>Source deployment</dt><dd><code>{proposal.sourceDeploymentId}</code></dd></div>}
         <div><dt>Target revision</dt><dd><code>{proposal.revision}</code></dd></div>
         <div><dt>Effect</dt><dd>{proposal.consequence}</dd></div>
         <div><dt>Approval expires at</dt><dd>{new Date(proposal.expiresAt).toLocaleTimeString()}</dd></div>

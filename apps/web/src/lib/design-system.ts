@@ -84,10 +84,10 @@ export const colors = {
       dot: "#edc386",
     },
     pending: {
-      bg: "rgba(155,220,255,0.12)",
-      text: "#9bdcff",
-      border: "rgba(155,220,255,0.25)",
-      dot: "#9bdcff",
+      bg: "rgba(219,232,156,0.12)",
+      text: "#dbe89c",
+      border: "rgba(219,232,156,0.25)",
+      dot: "#dbe89c",
     },
     failed: {
       bg: "rgba(255,163,151,0.12)",
@@ -198,23 +198,23 @@ export const zIndex = {
 
 export const componentStyles = {
   card: {
-    base: "bg-card text-card-foreground border border-[#2b4359] rounded-md",
-    hover: "hover:border-[#577d99] transition-colors duration-150",
+    base: "bg-card text-card-foreground border border-border rounded-md",
+    hover: "hover:border-[#737c5f] transition-colors duration-150",
     elevated: "shadow-[0_8px_24px_#0002]",
-    interactive: "bg-card border border-[#2b4359] rounded-md hover:bg-[#15283c] hover:border-[#577d99] transition-colors cursor-pointer",
-    glass: "bg-[#111e2d] border border-[#2b4359] rounded-md",
-    glassHover: "hover:border-[#577d99] hover:bg-[#15283c] transition-colors duration-150",
+    interactive: "bg-card border border-border rounded-md hover:bg-secondary hover:border-[#737c5f] transition-colors cursor-pointer",
+    glass: "bg-card border border-border rounded-md",
+    glassHover: "hover:border-[#737c5f] hover:bg-secondary transition-colors duration-150",
   },
   button: {
-    primary: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-[#d3eeff] disabled:opacity-50 disabled:cursor-not-allowed",
-    secondary: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm border border-border bg-[#17293d] px-4 py-2 text-sm font-medium text-[#e3edf7] transition-colors hover:bg-[#22405b]",
+    primary: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-[#edf1ba] disabled:opacity-50 disabled:cursor-not-allowed",
+    secondary: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm border border-border bg-card px-4 py-2 text-sm font-medium text-card-foreground transition-colors hover:bg-secondary",
     ghost: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm px-3 py-2 text-sm font-medium text-zinc-400 transition-colors hover:text-white hover:bg-white/5",
     danger: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm border border-[#a96f65] bg-[#492e28] px-4 py-2 text-sm font-semibold text-[#ffd3cb] transition-colors hover:bg-[#62392d]",
-    icon: "inline-flex size-10 items-center justify-center rounded-sm border border-border bg-[#17293d] text-zinc-300 transition-colors hover:text-white hover:bg-[#22405b]",
-    glass: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm border border-border bg-[#17293d] px-4 py-2 text-sm font-medium text-[#e3edf7] transition-colors hover:bg-[#22405b]",
+    icon: "inline-flex size-10 items-center justify-center rounded-sm border border-border bg-card text-zinc-300 transition-colors hover:text-white hover:bg-secondary",
+    glass: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm border border-border bg-card px-4 py-2 text-sm font-medium text-card-foreground transition-colors hover:bg-secondary",
   },
   input: {
-    base: "w-full min-w-0 min-h-11 rounded-sm border border-input bg-[#0a1421] px-3 py-2.5 text-sm text-[#ecf4fe] placeholder:text-[#adbed0] focus-visible:border-ring transition-colors",
+    base: "w-full min-w-0 min-h-11 rounded-sm border border-input bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring transition-colors",
     error: "border-[#ffa397] focus-visible:border-[#ffa397]",
     disabled: "opacity-50 cursor-not-allowed",
   },
