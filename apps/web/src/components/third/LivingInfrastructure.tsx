@@ -11,6 +11,7 @@ const InfrastructureScene = dynamic(() => import("./InfrastructureScene"), { ssr
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const chapterNumber = (index: number) => String(index + 1).padStart(2, "0");
 const compactLayout = "(max-width:720px), (max-width:900px) and (orientation:portrait)";
+const motionChoiceKey = "cloudscale:lifecycle-scroll-motion";
 const smooth = (value: number) => {
   const t = clamp(value, 0, 1);
   return t * t * (3 - 2 * t);
@@ -32,6 +33,7 @@ export function LivingInfrastructure() {
   const [preference, setPreference] = useState<Preference>("initial");
   const [scene, setScene] = useState<SceneState>("waiting");
   const [paused, setPaused] = useState(false);
+  const [motionChoice, setMotionChoice] = useState<"static" | "animated" | null>(null);
   const enabled = preference === "graphics";
   const interactive = enabled && scene === "ready";
   const sequence = useRef<HTMLElement>(null);
@@ -49,6 +51,7 @@ export function LivingInfrastructure() {
   const viewportSize = useRef({ width: 0, height: 0, compact: false });
   const tagSize = useRef({ left: 0, top: 0, width: 0, height: 0, viewportWidth: 0, viewportHeight: 0 });
   const light = useRef<HTMLDivElement>(null);
+  const changeMotionChoice = useRef<((animate: boolean) => void) | null>(null);
 
   useEffect(() => {
     const root = sequence.current;
@@ -62,17 +65,35 @@ export function LivingInfrastructure() {
     let anchors: number[] = [], frame = 0, last = 0, index = 0;
     let near = true, active = false, initialized = false, dirty = true;
     let x = 0, y = 0, easedX = 0, easedY = 0;
+    let chosenAnimation = false;
+    try { chosenAnimation = sessionStorage.getItem(motionChoiceKey) === "on"; } catch { /* Storage is optional in embeds. */ }
+
+    function chooseAnimation(animate: boolean) {
+      chosenAnimation = animate;
+      try {
+        if (animate) sessionStorage.setItem(motionChoiceKey, "on");
+        else sessionStorage.removeItem(motionChoiceKey);
+      } catch { /* Apply the choice to this page even if storage is blocked. */ }
+      updatePreferences();
+    }
 
     function updatePreferences() {
-      active = !reduced.matches && !connection?.saveData;
-      setPreference(reduced.matches ? "reduced-motion" : connection?.saveData ? "save-data" : "graphics");
+      const reducedScroll = reduced.matches && !chosenAnimation;
+      active = !reducedScroll && !connection?.saveData;
+      setPreference(connection?.saveData ? "save-data" : reducedScroll ? "reduced-motion" : "graphics");
+      setMotionChoice(reduced.matches && !connection?.saveData ? (chosenAnimation ? "animated" : "static") : null);
       if (!active) setScene("waiting");
       updateActivity();
-      if (!active) resetPointer();
+      if (!active || reduced.matches) {
+        resetPointer();
+        easedX = 0;
+        easedY = 0;
+        light.current?.style.removeProperty("transform");
+      }
     }
 
     function updateActivity() {
-      root?.setAttribute("data-motion", active && near && !document.hidden ? "on" : "off");
+      root?.setAttribute("data-motion", active && !reduced.matches && near && !document.hidden ? "on" : "off");
       invalidate();
     }
 
@@ -119,14 +140,15 @@ export function LivingInfrastructure() {
         root.dataset.progress = progress.toFixed(4);
         if (meter.current) meter.current.style.transform = `scaleX(${0.025 + progress * 0.975})`;
       }
-      if (active && fine.matches) {
+      const pointerActive = active && !reduced.matches && fine.matches;
+      if (pointerActive) {
         easedX += (x - easedX) * smoothing;
         easedY += (y - easedY) * smoothing;
         if (light.current) {
           light.current.style.transform = `translate3d(${(easedX * 32).toFixed(1)}px, ${(easedY * 24).toFixed(1)}px, 0)`;
         }
       }
-      if (near && (progress !== target || entry !== targetEntry || (active && fine.matches && Math.abs(x - easedX) + Math.abs(y - easedY) > 0.005))) invalidate();
+      if (near && (progress !== target || entry !== targetEntry || (pointerActive && Math.abs(x - easedX) + Math.abs(y - easedY) > 0.005))) invalidate();
       else last = 0;
     }
 
@@ -138,7 +160,7 @@ export function LivingInfrastructure() {
     function scrollChanged() { if (near) invalidate(); }
 
     function pointer(event: PointerEvent) {
-      if (!active || !fine.matches || event.pointerType === "touch") return;
+      if (!active || reduced.matches || !fine.matches || event.pointerType === "touch") return;
       x = clamp(event.clientX / innerWidth * 2 - 1, -1, 1);
       y = clamp(event.clientY / innerHeight * 2 - 1, -1, 1);
       invalidate();
@@ -163,8 +185,10 @@ export function LivingInfrastructure() {
     document.addEventListener("visibilitychange", updatePreferences);
     reduced.addEventListener("change", updatePreferences);
     connection?.addEventListener?.("change", updatePreferences);
+    changeMotionChoice.current = chooseAnimation;
     updatePreferences();
     return () => {
+      changeMotionChoice.current = null;
       cancelAnimationFrame(frame);
       nearby?.disconnect();
       size.disconnect();
@@ -246,7 +270,7 @@ export function LivingInfrastructure() {
         </div>
       </div>
       <div className="living-index" aria-hidden="true"><b ref={currentNumber}>01</b><span className="living-index-line"><i ref={meter} /></span><span>06</span><span className="living-illustration-label">Lifecycle illustration</span></div>
-      {interactive && <button type="button" className="living-ambient-toggle" aria-label={paused ? "Resume ambient motion" : "Pause ambient motion"}
+      {interactive && motionChoice !== "animated" && <button type="button" className="living-ambient-toggle" aria-label={paused ? "Resume ambient motion" : "Pause ambient motion"}
         title={paused ? "Resume ambient motion" : "Pause ambient motion"} onClick={() => setPaused(value => !value)}>
         {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
       </button>}
@@ -262,6 +286,13 @@ export function LivingInfrastructure() {
             <Link href="/auth/register" className="living-button">Deploy a project <ArrowUpRight size={19} aria-hidden="true" /></Link>
             <a href="#connect" className="living-discover"><ArrowDown size={17} aria-hidden="true" />Follow a release</a>
           </div>
+          {motionChoice && <div className="living-motion-choice">
+            <span>{motionChoice === "static" ? "Reduced motion is on." : "Animation follows your scroll."}</span>
+            <button type="button" onClick={() => changeMotionChoice.current?.(motionChoice === "static")}>
+              {motionChoice === "static" ? "Enable scroll animation" : "Restore reduced motion"}
+            </button>
+            {motionChoice === "animated" && scene === "fallback" && <span role="status">3D graphics are unavailable in this browser.</span>}
+          </div>}
         </div>
       </div>
       {chapters.map(({ id, name, title, body, marker }, index) => <article className="living-chapter" id={id} key={id} data-living-chapter>

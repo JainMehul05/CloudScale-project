@@ -106,7 +106,7 @@ export default function InfrastructureScene({ stage, className, onReadyChange, o
       const aspect = width / height;
       // Reversing the scroll restores the same geometry, indicators and signal position.
       const time = progress === undefined ? sceneTime : (entry ?? 1) * 0.8 + progress * 1.6;
-      renderer.draw({ stages, pointerX: easedX, pointerY: easedY, time: reduced.matches ? 0 : time, aspect, entry });
+      renderer.draw({ stages, pointerX: easedX, pointerY: easedY, time: reduced.matches && progress === undefined ? 0 : time, aspect, entry });
       if (progress !== undefined) {
         const index = Math.round(progress);
         const anchor = renderer.projectStage(index);

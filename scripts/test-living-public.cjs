@@ -439,6 +439,55 @@ async function fallback(browser, engine, kind) {
   });
 }
 
+async function motionChoiceCheck(browser, engine) {
+  const viewport = engine === 'edge' ? { width: 390, height: 844 } : { width: 1440, height: 900 };
+  return withPage(browser, { viewport, reducedMotion: 'reduce' }, async page => {
+    const diagnostics = collect(page);
+    await open(page);
+    const enable = page.getByRole('button', { name: 'Enable scroll animation' });
+    const restore = page.getByRole('button', { name: 'Restore reduced motion' });
+    await enable.focus();
+    await screen(page, `${engine}-motion-choice-static`);
+    await page.keyboard.press('Enter');
+    await ready(page);
+    await restore.waitFor();
+    const targets = await positions(page);
+    await page.evaluate(() => document.activeElement.blur());
+    await scroll(page, targets[1] + 3);
+    await waitForProgress(page, 0.2);
+    await page.waitForFunction(() => {
+      const root = document.querySelector('.living-sequence');
+      return root.dataset.stage === '1' && root.querySelector('.living-callout').dataset.chapter === '1' &&
+        Number(root.querySelector('.living-annotation').style.opacity) >= 0.99;
+    });
+    const build = await sample(page);
+    assert.equal(build.label, 'Image layers');
+    assert.deepEqual(build.lineStart, build.point);
+    await screen(page, `${engine}-motion-choice-build`);
+    await scroll(page, targets[0] + 3);
+    await waitForProgress(page, 0);
+    await page.waitForFunction(() => document.querySelector('.living-callout').dataset.chapter === '0');
+    await scroll(page, 0);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await ready(page);
+    await restore.waitFor();
+    const choice = await page.locator('.living-sequence').evaluate(root => ({
+      systemReduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      ambient: root.dataset.motion,
+    }));
+    assert.deepEqual(choice, { systemReduced: true, ambient: 'off' });
+    await restore.click();
+    await enable.waitFor();
+    await page.waitForFunction(() => document.querySelector('.living-sequence').dataset.sceneStatus === 'reduced-motion');
+    assert.equal(await page.locator(scene).count(), 0);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await enable.waitFor();
+    assert.equal(await page.locator(scene).count(), 0);
+    assertDiagnostics(diagnostics);
+    return { build, choice, restoredOnReload: true, diagnostics };
+  });
+}
+
 async function graphicsLifecycle(browser) {
   return withPage(browser, { viewport: { width: 1440, height: 900 } }, async page => {
     await page.addInitScript(() => {
@@ -585,6 +634,7 @@ async function main() {
         data.graphics = await check(name, 'offscreen, background, context recovery and disposal', () => graphicsLifecycle(browser));
       }
       for (const kind of ['reduced', 'save-data', 'no-webgl', 'no-js']) data[kind] = await check(name, kind, () => fallback(browser, name, kind));
+      data.motionChoice = await check(name, 'tab-scoped opt-in for scroll animation', () => motionChoiceCheck(browser, name));
     } finally { await browser.close(); }
   }
   await fs.writeFile(path.join(output, 'living-public-report.json'), JSON.stringify(report, null, 2) + '\n');

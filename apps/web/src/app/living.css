@@ -63,6 +63,8 @@
 .living-discover, .living-underlined { width: fit-content; display: inline-flex; align-items: center; gap: 8px; min-height: 42px; font-size: 14px; text-decoration-thickness: 1px; text-underline-offset: 5px; }
 .living-discover { color: var(--living-muted); }
 .living-discover:hover, .living-underlined:hover { text-decoration-line: underline; color: var(--living-signal); }
+.living-motion-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; margin-top: 4px; color: var(--living-muted); font-size: 13px; }
+.living-motion-choice button { min-height: 44px; color: var(--living-signal); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .living-index { position: absolute; bottom: 30px; left: var(--living-gutter); display: flex; align-items: center; gap: 10px; color: var(--living-muted); font: 12px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
 .living-index b { color: var(--living-signal); font-weight: 500; }
 .living-illustration-label { margin-inline-start: 7px; color: #a5a992; font-size: 10px; }
