@@ -8,20 +8,25 @@ type Props = {
   stage: number;
   className?: string;
   onReadyChange?: (ready: boolean) => void;
+  onSceneState?: (state: SceneState) => void;
   timeline?: LivingTimeline;
   onProjection?: (anchor: ProjectedAnchor, index: number) => void;
 };
 
+export type SceneState = "waiting" | "ready" | "fallback" | "lost";
+
 const stageIndex = (value: number) => Number.isInteger(value) && value >= 0 && value < 6 ? value : 0;
 
-export default function InfrastructureScene({ stage, className, onReadyChange, timeline, onProjection }: Props) {
+export default function InfrastructureScene({ stage, className, onReadyChange, onSceneState, timeline, onProjection }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef(stageIndex(stage));
   const callbackRef = useRef(onReadyChange);
+  const stateRef = useRef(onSceneState);
   const projectionRef = useRef(onProjection);
   const updateRef = useRef<() => void>(null);
 
   useEffect(() => { callbackRef.current = onReadyChange; }, [onReadyChange]);
+  useEffect(() => { stateRef.current = onSceneState; }, [onSceneState]);
   useEffect(() => { projectionRef.current = onProjection; }, [onProjection]);
   useEffect(() => {
     stageRef.current = stageIndex(stage);
@@ -37,7 +42,11 @@ export default function InfrastructureScene({ stage, className, onReadyChange, t
       callbackRef.current?.(false);
       return;
     }
-    canvas.dataset.sceneState = "waiting";
+    function report(state: SceneState) {
+      if (canvas) canvas.dataset.sceneState = state;
+      stateRef.current?.(state);
+    }
+    report("waiting");
     callbackRef.current?.(false);
 
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -47,7 +56,7 @@ export default function InfrastructureScene({ stage, className, onReadyChange, t
     let renderer: ReturnType<typeof infrastructureRenderer> = null;
     let width = 0, height = 0;
     let frame = 0, idle = 0, deadline = 0;
-    let lastFrame = 0, sceneTime = 0, slowFrames = 0;
+    let lastFrame = 0, sceneTime = 0, slowFrames = 0, attempts = 0;
     let pointerX = 0, pointerY = 0, easedX = 0, easedY = 0;
     let touchOrigin: number | null = null;
     let low = coarse.matches || (navigatorHints.deviceMemory ?? 8) < 4;
@@ -73,8 +82,8 @@ export default function InfrastructureScene({ stage, className, onReadyChange, t
       const elapsed = lastFrame ? Math.min(at - lastFrame, 100) : 16.7;
       lastFrame = at;
       // Sustained missed frames lower fill cost once. A suspended tab never feeds this sample.
-      slowFrames = elapsed > 24 ? slowFrames + 1 : Math.max(0, slowFrames - 2);
-      if (!low && slowFrames >= 14) {
+      slowFrames = elapsed > 24 ? slowFrames + (timeline ? 2 : 1) : Math.max(0, slowFrames - (timeline ? 1 : 2));
+      if (!low && slowFrames >= (timeline ? 8 : 14)) {
         low = true;
         resize();
         canvas.dataset.sceneQuality = "reduced";
@@ -82,6 +91,7 @@ export default function InfrastructureScene({ stage, className, onReadyChange, t
       const mix = reduced.matches ? 1 : 1 - Math.exp(-elapsed / 148);
       let converging = false;
       const progress = timeline ? timeline.read() * lastChapter : undefined;
+      const entry = timeline?.readEntry();
       if (progress !== undefined) writeStageWeights(progress, stages);
       else {
         for (let i = 0; i < stages.length; i++) {
@@ -94,17 +104,19 @@ export default function InfrastructureScene({ stage, className, onReadyChange, t
       easedY += ((reduced.matches ? 0 : pointerY) - easedY) * mix;
       if (!reduced.matches) sceneTime += elapsed / 1000;
       const aspect = width / height;
-      renderer.draw({ stages, pointerX: easedX, pointerY: easedY, time: reduced.matches ? 0 : sceneTime, aspect });
+      // Reversing the scroll restores the same geometry, indicators and signal position.
+      const time = progress === undefined ? sceneTime : (entry ?? 1) * 0.8 + progress * 1.6;
+      renderer.draw({ stages, pointerX: easedX, pointerY: easedY, time: reduced.matches ? 0 : time, aspect, entry });
       if (progress !== undefined) {
         const index = Math.round(progress);
         const anchor = renderer.projectStage(index);
         if (anchor) projectionRef.current?.(anchor, index);
       }
       if (!ready) {
-        canvas.dataset.sceneState = "ready";
+        report("ready");
         setReady(true);
       }
-      if (!reduced.matches && (at < deadline || converging || Math.abs(pointerX - easedX) + Math.abs(pointerY - easedY) > 0.002)) {
+      if (!reduced.matches && ((!timeline && at < deadline) || converging || Math.abs(pointerX - easedX) + Math.abs(pointerY - easedY) > 0.002)) {
         frame = requestAnimationFrame(paint);
       } else {
         lastFrame = 0;
@@ -114,10 +126,20 @@ export default function InfrastructureScene({ stage, className, onReadyChange, t
     function initialize() {
       idle = 0;
       if (!canvas || disposed || unable || lost || !inView || document.hidden) return;
-      renderer = timeline ? infrastructureRenderer(canvas, { look: "living" }) : infrastructureRenderer(canvas);
+      if (!width || !height) return;
+      try {
+        renderer = timeline ? infrastructureRenderer(canvas, { look: "living" }) : infrastructureRenderer(canvas);
+      } catch {
+        renderer = null;
+      }
       if (!renderer) {
+        if (timeline && ++attempts < 3) {
+          idleTimeout = true;
+          idle = window.setTimeout(initialize, 180 * attempts);
+          return;
+        }
         unable = true;
-        canvas.dataset.sceneState = "fallback";
+        report("fallback");
         callbackRef.current?.(false);
         return;
       }
@@ -158,13 +180,14 @@ export default function InfrastructureScene({ stage, className, onReadyChange, t
       suspend();
       renderer?.dispose();
       renderer = null;
-      canvas.dataset.sceneState = "lost";
+      report("lost");
       setReady(false);
     }
 
     function contextRestored() {
       lost = false;
       unable = false;
+      attempts = 0;
       wake();
     }
 
@@ -178,6 +201,7 @@ export default function InfrastructureScene({ stage, className, onReadyChange, t
     function pointerMove(event: PointerEvent) {
       if (!canvas || reduced.matches || !width || !height) return;
       if (event.pointerType === "touch") {
+        if (timeline) return;
         if (touchOrigin === null) return;
         pointerX = Math.min(1, Math.max(-1, (event.clientX - touchOrigin) / 100));
       } else {
@@ -199,6 +223,7 @@ export default function InfrastructureScene({ stage, className, onReadyChange, t
     const observer = new ResizeObserver(() => { resize(); wake(600); });
     intersection?.observe(canvas);
     observer.observe(canvas);
+    resize();
     document.addEventListener("visibilitychange", visibility);
     reduced.addEventListener("change", resetPointer);
     canvas.addEventListener("webglcontextlost", contextLost);

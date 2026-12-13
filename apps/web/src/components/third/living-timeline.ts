@@ -1,10 +1,10 @@
 export const chapters = [
-  { id: "connect", name: "Connect", title: "Fix the starting point.", marker: "Git revision", body: "Choose a GitHub repository and the branch or exact revision CloudScale should build." },
-  { id: "build", name: "Build", title: "Assemble the image.", marker: "Image layers", body: "The worker builds a Docker image from the source and its Dockerfile. The separated plates illustrate how an image can be layered." },
-  { id: "deploy", name: "Deploy", title: "Bring the workload online.", marker: "Runtime container", body: "CloudScale starts the container and checks that it responds before reporting it as healthy." },
-  { id: "observe", name: "Observe", title: "Read the running system.", marker: "Telemetry relay", body: "Inspect worker logs, deployment outcomes, available runtime sampling and trace context from the same release." },
-  { id: "understand", name: "Understand", title: "Trace the failure to evidence.", marker: "Evidence module", body: "The optional local Copilot cites available release evidence, distinguishes confirmed facts and identifies what remains unknown." },
-  { id: "recover", name: "Recover", title: "Approve the next move.", marker: "Approval circuit", body: "Review the exact revision and consequences of an eligible rebuild. A person approves it and the worker checks the resulting workload." },
+  { id: "connect", name: "Connect", title: "Choose the source revision.", marker: "Git revision", body: "Select the GitHub repository and revision to build." },
+  { id: "build", name: "Build", title: "Assemble the image.", marker: "Image layers", body: "The worker uses the repository’s Dockerfile to assemble a layered image." },
+  { id: "deploy", name: "Deploy", title: "Start the workload.", marker: "Runtime container", body: "The worker starts the container and checks that it responds." },
+  { id: "observe", name: "Observe", title: "Inspect the running release.", marker: "Telemetry relay", body: "Inspect deployment logs, available runtime samples, and trace context." },
+  { id: "understand", name: "Understand", title: "Trace a failure to its evidence.", marker: "Evidence module", body: "The optional Copilot cites release evidence and identifies what remains unknown." },
+  { id: "recover", name: "Recover", title: "Approve an eligible rebuild.", marker: "Approval circuit", body: "An operator reviews the revision and approves the rebuild before the worker runs it." },
 ] as const;
 
 export type ProjectedAnchor = { x: number; y: number; visible: boolean };
@@ -24,12 +24,15 @@ export function chapterProgress(positions: number[], scroll: number) {
 
 export function createLivingTimeline() {
   let progress = 0;
+  let entry = 0;
   const listeners = new Set<() => void>();
   return {
     read: () => progress,
-    write(next: number) {
-      if (progress === next) return;
+    readEntry: () => entry,
+    write(next: number, nextEntry = 1) {
+      if (progress === next && entry === nextEntry) return;
       progress = next;
+      entry = nextEntry;
       listeners.forEach(listener => listener());
     },
     subscribe(listener: () => void) {

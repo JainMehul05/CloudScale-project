@@ -5,11 +5,18 @@ import Link from "next/link";
 import { ArrowDown, ArrowUpRight, Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { chapterProgress, chapters, createLivingTimeline, lastChapter, type ProjectedAnchor } from "./living-timeline";
+import type { SceneState } from "./InfrastructureScene";
 
 const InfrastructureScene = dynamic(() => import("./InfrastructureScene"), { ssr: false });
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const chapterNumber = (index: number) => String(index + 1).padStart(2, "0");
 const compactLayout = "(max-width:720px), (max-width:900px) and (orientation:portrait)";
+const smooth = (value: number) => {
+  const t = clamp(value, 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const calloutSlots = ["upper-left", "upper-left", "lower-right", "upper-right", "lower-right", "lower-left"] as const;
+type Preference = "initial" | "reduced-motion" | "save-data" | "graphics";
 
 function Poster({ index, hero = false }: { index: number; hero?: boolean }) {
   return <picture className={hero ? "living-hero-poster" : "living-chapter-poster"}>
@@ -22,19 +29,26 @@ function Poster({ index, hero = false }: { index: number; hero?: boolean }) {
 
 export function LivingInfrastructure() {
   const [timeline] = useState(createLivingTimeline);
-  const [enabled, setEnabled] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [preference, setPreference] = useState<Preference>("initial");
+  const [scene, setScene] = useState<SceneState>("waiting");
   const [paused, setPaused] = useState(false);
+  const enabled = preference === "graphics";
+  const interactive = enabled && scene === "ready";
   const sequence = useRef<HTMLElement>(null);
   const field = useRef<HTMLDivElement>(null);
-  const caption = useRef<HTMLDivElement>(null);
-  const captionLabel = useRef<HTMLParagraphElement>(null);
-  const captionTitle = useRef<HTMLParagraphElement>(null);
-  const captionBody = useRef<HTMLParagraphElement>(null);
   const currentNumber = useRef<HTMLElement>(null);
+  const meter = useRef<HTMLElement>(null);
+  const annotation = useRef<HTMLDivElement>(null);
+  const annotationSpace = useRef<SVGSVGElement>(null);
   const leader = useRef<SVGPolylineElement>(null);
   const point = useRef<SVGCircleElement>(null);
-  const tag = useRef<HTMLSpanElement>(null);
+  const tag = useRef<HTMLDivElement>(null);
+  const tagPhase = useRef<HTMLParagraphElement>(null);
+  const tagName = useRef<HTMLParagraphElement>(null);
+  const tagDetail = useRef<HTMLParagraphElement>(null);
+  const viewportSize = useRef({ width: 0, height: 0, compact: false });
+  const tagSize = useRef({ left: 0, top: 0, width: 0, height: 0, viewportWidth: 0, viewportHeight: 0 });
+  const light = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const root = sequence.current;
@@ -46,16 +60,19 @@ export function LivingInfrastructure() {
     const connection = (navigator as Navigator & { connection?: EventTarget & { saveData?: boolean } }).connection;
     const articles = Array.from(root.querySelectorAll<HTMLElement>("[data-living-chapter]"));
     let anchors: number[] = [], frame = 0, last = 0, index = 0;
-    let near = !("IntersectionObserver" in window), active = false, initialized = false, dirty = true;
+    let near = true, active = false, initialized = false, dirty = true;
     let x = 0, y = 0, easedX = 0, easedY = 0;
 
     function updatePreferences() {
       active = !reduced.matches && !connection?.saveData;
-      const useGraphics = near && active;
-      setEnabled(useGraphics);
-      if (!useGraphics) setReady(false);
-      root?.setAttribute("data-motion", active && near && !document.hidden ? "on" : "off");
+      setPreference(reduced.matches ? "reduced-motion" : connection?.saveData ? "save-data" : "graphics");
+      if (!active) setScene("waiting");
+      updateActivity();
       if (!active) resetPointer();
+    }
+
+    function updateActivity() {
+      root?.setAttribute("data-motion", active && near && !document.hidden ? "on" : "off");
       invalidate();
     }
 
@@ -63,6 +80,9 @@ export function LivingInfrastructure() {
       const height = viewport?.parentElement?.clientHeight || innerHeight;
       const readingLine = height * (compact.matches ? 0.78 : 0.58);
       if (root) root.dataset.layout = compact.matches ? "compact" : "wide";
+      const width = viewport?.clientWidth || innerWidth;
+      viewportSize.current = { width, height, compact: compact.matches };
+      annotationSpace.current?.setAttribute("viewBox", `0 0 ${width} ${height}`);
       const scroll = window.scrollY;
       anchors = articles.map(article => {
         const rectangle = article.getBoundingClientRect();
@@ -78,36 +98,35 @@ export function LivingInfrastructure() {
       const elapsed = last ? Math.min(now - last, 64) : 16.7;
       last = now;
       const scroll = window.scrollY;
-      const inChapters = scroll + 4 >= (anchors[0] ?? innerHeight);
-      if (root.dataset.chapters !== String(inChapters)) root.dataset.chapters = String(inChapters);
       const target = chapterProgress(anchors, scroll);
+      const targetEntry = clamp(scroll / Math.max(1, anchors[0] ?? innerHeight), 0, 1);
       const previous = timeline.read();
-      const smoothing = !active || !initialized || !near ? 1 : 1 - Math.exp(-elapsed / 64);
+      const previousEntry = timeline.readEntry();
+      const smoothing = !active || !initialized || !near ? 1 : 1 - Math.exp(-elapsed / 48);
       const progress = Math.abs(previous - target) < 0.0006 ? target : previous + (target - previous) * smoothing;
+      const entry = Math.abs(previousEntry - targetEntry) < 0.001 ? targetEntry : previousEntry + (targetEntry - previousEntry) * smoothing;
+      const inChapters = entry > 0.83;
+      if (root.dataset.chapters !== String(inChapters)) root.dataset.chapters = String(inChapters);
       initialized = true;
       const nextIndex = Math.round(progress * lastChapter);
       if (nextIndex !== index) {
         index = nextIndex;
         root.dataset.stage = String(index);
         if (currentNumber.current) currentNumber.current.textContent = chapterNumber(index);
-        if (captionLabel.current) captionLabel.current.textContent = `${chapterNumber(index)} / ${chapters[index].name}`;
-        if (captionTitle.current) captionTitle.current.textContent = chapters[index].title;
-        if (captionBody.current) captionBody.current.textContent = chapters[index].body;
-        if (active && near) {
-          caption.current?.getAnimations().forEach(animation => animation.cancel());
-          caption.current?.animate([{ opacity: 0.36, transform: "translateY(7px)" }, { opacity: 1, transform: "none" }],
-            { duration: 240, easing: "cubic-bezier(.2,.7,.28,1)" });
-        }
       }
-      timeline.write(progress);
-      root.style.setProperty("--lifecycle-progress", progress.toFixed(4));
+      timeline.write(progress, entry);
+      if (previous !== progress) {
+        root.dataset.progress = progress.toFixed(4);
+        if (meter.current) meter.current.style.transform = `scaleX(${0.025 + progress * 0.975})`;
+      }
       if (active && fine.matches) {
         easedX += (x - easedX) * smoothing;
         easedY += (y - easedY) * smoothing;
-        root.style.setProperty("--aperture-x", `${(easedX * 42).toFixed(1)}px`);
-        root.style.setProperty("--aperture-y", `${(easedY * 30).toFixed(1)}px`);
+        if (light.current) {
+          light.current.style.transform = `translate3d(${(easedX * 32).toFixed(1)}px, ${(easedY * 24).toFixed(1)}px, 0)`;
+        }
       }
-      if (near && (progress !== target || (active && fine.matches && Math.abs(x - easedX) + Math.abs(y - easedY) > 0.005))) invalidate();
+      if (near && (progress !== target || entry !== targetEntry || (active && fine.matches && Math.abs(x - easedX) + Math.abs(y - easedY) > 0.005))) invalidate();
       else last = 0;
     }
 
@@ -129,10 +148,10 @@ export function LivingInfrastructure() {
 
     const nearby = "IntersectionObserver" in window ? new IntersectionObserver(([entry]) => {
       near = entry.isIntersecting;
-      updatePreferences();
-    }, { rootMargin: "120px" }) : null;
+      updateActivity();
+    }, { rootMargin: "0px" }) : null;
     const size = new ResizeObserver(resize);
-    nearby?.observe(viewport);
+    nearby?.observe(root);
     size.observe(root);
     window.addEventListener("scroll", scrollChanged, { passive: true });
     window.addEventListener("resize", resize, { passive: true });
@@ -163,55 +182,71 @@ export function LivingInfrastructure() {
   }, [timeline]);
 
   function positionAnnotation(anchor: ProjectedAnchor, index: number) {
-    const label = tag.current;
-    if (!label || !leader.current || !point.current) return;
+    const box = annotation.current, label = tag.current, line = leader.current, dot = point.current;
+    const { width, height, compact } = viewportSize.current;
+    if (!box || !label || !line || !dot || !width || !height) return;
     const progress = timeline.read() * lastChapter;
-    const compact = sequence.current?.dataset.layout === "compact";
-    const visible = anchor.visible && anchor.x > (compact ? 0.045 : 0.13) && anchor.x < 0.955 && anchor.y > 0.1 && anchor.y < 0.88;
-    const opacity = visible ? clamp((0.5 - Math.abs(progress - index)) * 3.4, 0, 1).toFixed(2) : "0";
-    const ax = anchor.x * 1000, ay = anchor.y * 1000;
-    const right = ax < 655;
-    const toX = right ? (compact ? 680 : 842) : (compact ? 320 : 370);
-    const aboveModel = compact && sequence.current?.dataset.chapters === "true";
-    const toY = compact ? (aboveModel ? 175 : 815) : ay < 510 ? 224 : 790;
-    const elbow = toX + (right ? -80 : 80);
-    label.style.setProperty("--callout-x", `${toX / 10}%`);
-    label.style.setProperty("--callout-y", `${toY / 10}%`);
-    label.parentElement?.style.setProperty("--callout-opacity", opacity);
-    leader.current.setAttribute("points", `${ax},${ay} ${elbow},${toY} ${toX},${toY}`);
-    point.current.setAttribute("cx", String(ax));
-    point.current.setAttribute("cy", String(ay));
-    if (label.dataset.chapter !== String(index)) {
+    const presence = anchor.visible
+      ? smooth((0.50 - Math.abs(progress - index)) / 0.23) * smooth((timeline.readEntry() - 0.83) / 0.17)
+      : 0;
+    const ax = Math.round(anchor.x * width * 10) / 10;
+    const ay = Math.round(anchor.y * height * 10) / 10;
+    const revealing = (presence * 0.65 + 0.35) * presence;
+    box.style.opacity = presence.toFixed(3);
+    label.style.opacity = smooth((presence - 0.36) / 0.64).toFixed(3);
+    const changedChapter = label.dataset.chapter !== String(index);
+    if (changedChapter) {
+      const chapter = chapters[index];
       label.dataset.chapter = String(index);
-      label.textContent = `${chapterNumber(index)} / ${chapters[index].marker}`;
+      label.dataset.slot = calloutSlots[index];
+      if (tagPhase.current) tagPhase.current.textContent = chapter.name;
+      if (tagName.current) tagName.current.textContent = chapter.marker;
+      if (tagDetail.current) tagDetail.current.textContent = chapter.body;
     }
+    if (changedChapter || tagSize.current.viewportWidth !== width || tagSize.current.viewportHeight !== height) {
+      tagSize.current = {
+        left: label.offsetLeft, top: label.offsetTop, width: label.offsetWidth, height: label.offsetHeight,
+        viewportWidth: width, viewportHeight: height,
+      };
+    }
+    const { left: leftEdge, top: topEdge, width: tagWidth, height: tagHeight } = tagSize.current;
+    const rightEdge = leftEdge + tagWidth;
+    const bottomEdge = topEdge + tagHeight;
+    let toX = leftEdge;
+    let toY = ay >= bottomEdge ? bottomEdge + 7 : topEdge - 3;
+    if (ay >= topEdge && ay < bottomEdge && (ax < leftEdge || ax > rightEdge)) {
+      toX = ax < leftEdge ? leftEdge - 6 : rightEdge + 6;
+      toY = topEdge + 16;
+    }
+    const elbow = toX + (ax < toX ? -1 : 1) * Math.min(compact ? 22 : 62, Math.abs(ax - toX) * 0.45);
+    line.setAttribute("points", `${ax},${ay} ${elbow.toFixed(1)},${toY.toFixed(1)} ${toX.toFixed(1)},${toY.toFixed(1)}`);
+    line.setAttribute("stroke-dashoffset", (1 - revealing).toFixed(3));
+    dot.setAttribute("cx", String(ax));
+    dot.setAttribute("cy", String(ay));
   }
 
-  return <section className="living-sequence" ref={sequence} id="workflow" data-stage="0" data-motion="off"
-    data-mode={enabled && ready ? "interactive" : "static"} data-paused={paused} data-chapters="false" aria-label="CloudScale deployment lifecycle">
+  return <section className="living-sequence" ref={sequence} id="workflow" data-stage="0" data-progress="0" data-motion="off"
+    data-mode={interactive ? "interactive" : "static"} data-scene-status={enabled ? scene : preference}
+    data-paused={paused} data-chapters="false" aria-label="CloudScale deployment lifecycle">
     <div className="living-sticky">
-      <div className="living-atmosphere" aria-hidden="true"><div className="living-light" /><div className="living-grain" /><div className="living-sweep" /></div>
+      <div className="living-atmosphere" aria-hidden="true"><div className="living-light" ref={light} /><div className="living-grain" /><div className="living-sweep" /></div>
       <div className="living-field" ref={field} aria-hidden="true">
-        <div className="living-scale"><i /><i /></div>
         {enabled && <InfrastructureScene stage={0} timeline={timeline} className="living-canvas"
-          onReadyChange={setReady} onProjection={positionAnnotation} />}
-        <div className="living-annotation">
-          <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" focusable="false">
-            <polyline ref={leader} vectorEffect="non-scaling-stroke" />
-            <circle ref={point} r="4" vectorEffect="non-scaling-stroke" />
+          onSceneState={setScene} onProjection={positionAnnotation} />}
+        <div className="living-annotation" ref={annotation}>
+          <svg ref={annotationSpace} preserveAspectRatio="none" focusable="false">
+            <polyline ref={leader} pathLength="1" vectorEffect="non-scaling-stroke" />
+            <circle ref={point} r="3" vectorEffect="non-scaling-stroke" />
           </svg>
-          <span ref={tag} className="living-callout" />
+          <div ref={tag} className="living-callout" data-slot={calloutSlots[0]}>
+            <p className="living-callout-phase" ref={tagPhase}>{chapters[0].name}</p>
+            <p className="living-callout-name" ref={tagName}>{chapters[0].marker}</p>
+            <p className="living-callout-detail" ref={tagDetail}>{chapters[0].body}</p>
+          </div>
         </div>
       </div>
-      <div className="living-caption" aria-hidden="true">
-        <div className="living-chapter-copy" ref={caption}>
-          <p className="living-chapter-name" ref={captionLabel}>01 / Connect</p>
-          <p className="living-chapter-title" ref={captionTitle}>{chapters[0].title}</p>
-          <p className="living-chapter-detail" ref={captionBody}>{chapters[0].body}</p>
-        </div>
-      </div>
-      <div className="living-index" aria-hidden="true"><b ref={currentNumber}>01</b><span className="living-index-line"><i /></span><span>06</span><span className="living-illustration-label">Lifecycle illustration</span></div>
-      {enabled && <button type="button" className="living-ambient-toggle" aria-label={paused ? "Resume ambient motion" : "Pause ambient motion"}
+      <div className="living-index" aria-hidden="true"><b ref={currentNumber}>01</b><span className="living-index-line"><i ref={meter} /></span><span>06</span><span className="living-illustration-label">Lifecycle illustration</span></div>
+      {interactive && <button type="button" className="living-ambient-toggle" aria-label={paused ? "Resume ambient motion" : "Pause ambient motion"}
         title={paused ? "Resume ambient motion" : "Pause ambient motion"} onClick={() => setPaused(value => !value)}>
         {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
       </button>}

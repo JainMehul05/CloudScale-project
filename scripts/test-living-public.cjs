@@ -14,7 +14,7 @@ const requested = (process.env.CLOUDSCALE_LIVING_BROWSERS || 'edge,firefox').spl
 const recording = process.env.CLOUDSCALE_LIVING_RECORD !== '0';
 const smoke = process.env.CLOUDSCALE_LIVING_SMOKE === '1';
 const engines = { edge: [chromium, { channel: 'msedge', args: ['--enable-unsafe-swiftshader'] }], firefox: [firefox, {}] };
-const sizes = [[320, 760], [360, 800], [390, 844], [430, 932], [768, 1024], [1024, 768], [1280, 720], [1440, 900], [1920, 1080]];
+const sizes = [[320, 568], [320, 760], [360, 800], [390, 844], [430, 932], [768, 1024], [844, 390], [1024, 768], [1280, 720], [1440, 900], [1920, 1080]];
 const markers = ['Git revision', 'Image layers', 'Runtime container', 'Telemetry relay', 'Evidence module', 'Approval circuit'];
 const stages = ['Connect', 'Build', 'Deploy', 'Observe', 'Understand', 'Recover'];
 const showcase = ['Deployments', 'Monitoring', 'Logs', 'Copilot'];
@@ -85,30 +85,32 @@ function positions(page) {
 function waitForProgress(page, value) {
   return page.waitForFunction(target => {
     const root = document.querySelector('.living-sequence');
-    return Math.abs(Number(root.style.getPropertyValue('--lifecycle-progress')) - target) < 0.009;
+    return Math.abs(Number(root.dataset.progress) - target) < 0.009;
   }, value);
 }
 
 function sample(page) {
   return page.evaluate(() => {
     const root = document.querySelector('.living-sequence');
-    const caption = root.querySelector('.living-caption');
     const annotation = root.querySelector('.living-annotation');
     const point = annotation.querySelector('circle');
     const line = annotation.querySelector('polyline');
     const label = annotation.querySelector('.living-callout');
     const styles = getComputedStyle(annotation);
     const rect = ({ left, right, top, bottom, width, height }) => ({ left, right, top, bottom, width, height });
+    const linePoints = line.getAttribute('points')?.split(' ').map(point => point.split(',').map(Number));
     return {
-      progress: Number(root.style.getPropertyValue('--lifecycle-progress')),
+      progress: Number(root.dataset.progress),
       stage: Number(root.dataset.stage), y: scrollY,
-      label: label.textContent, caption: caption.innerText,
-      opacity: Number(styles.opacity), captionVisibility: getComputedStyle(caption).visibility,
+      label: label.querySelector('.living-callout-name').textContent,
+      phase: label.querySelector('.living-callout-phase').textContent,
+      detail: label.querySelector('.living-callout-detail').textContent,
+      opacity: Number(styles.opacity), reveal: Number(line.getAttribute('stroke-dashoffset')),
       labelRect: rect(label.getBoundingClientRect()),
-      captionRect: rect(caption.querySelector('.living-chapter-copy').getBoundingClientRect()),
+      sceneRect: rect(root.querySelector('.living-canvas').getBoundingClientRect()),
       viewport: [innerWidth, innerHeight],
       point: [Number(point.getAttribute('cx')), Number(point.getAttribute('cy'))],
-      lineStart: line.getAttribute('points')?.split(' ')[0].split(',').map(Number),
+      linePoints, lineStart: linePoints?.[0],
       atmosphereTransform: getComputedStyle(root.querySelector('.living-light')).transform,
     };
   });
@@ -150,27 +152,41 @@ async function viewportCheck(browser, engine, [width, height]) {
     const targets = await positions(page);
     assert.equal(targets.length, 6);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px document overflows`);
-    await screen(page, `${engine}-hero-${width}`);
+    await screen(page, `${engine}-hero-${width}${width === 320 ? `x${height}` : ''}`);
     if ([390, 1440].includes(width)) evidence.axe = await scans(page);
     for (const index of smoke ? [1, 4, 5] : [0, 1, 2, 3, 4, 5]) {
       await scroll(page, targets[index] + 3);
       await waitForProgress(page, index / 5);
       await page.waitForFunction(i => Number(document.querySelector('.living-sequence').dataset.stage) === i, index);
       await page.waitForFunction(i => Number(document.querySelector('.living-callout').dataset.chapter) === i, index);
-      await page.locator('.living-caption').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => Number(document.querySelector('.living-annotation').style.opacity) >= 0.995);
       const state = await sample(page);
       evidence.stages.push(state);
-      if ([390, 1440].includes(width)) await screen(page, `${engine}-stage-${width}-${index + 1}`);
+      if ([390, 844, 1440].includes(width) || height === 568) {
+        const viewportName = width === 320 ? `${width}x${height}` : width;
+        await screen(page, `${engine}-stage-${viewportName}-${index + 1}`);
+      }
       assert.match(state.label, new RegExp(escapePattern(markers[index])));
-      assert.match(state.caption, new RegExp(escapePattern(stages[index])));
+      assert.equal(state.phase, stages[index]);
+      assert.ok(state.detail.length > 30, 'The component needs a concise function description');
       assert.deepEqual(state.lineStart, state.point, `${width}px stage ${index} callout line detached`);
       assert.ok(state.opacity >= 0.9, `${width}px stage ${index} callout hidden`);
+      assert.ok(state.reveal < 0.1, `${width}px stage ${index} leader has not finished drawing`);
       const { left, right, top, bottom } = state.labelRect;
       assert.ok(left >= -1 && right <= width + 1 && top >= -1 && bottom <= height + 1,
         `${width}px stage ${index} clipped label ${JSON.stringify(state.labelRect)}`);
-      const caption = state.captionRect;
-      assert.ok(state.captionVisibility === 'hidden' || right <= caption.left || left >= caption.right || bottom <= caption.top || top >= caption.bottom,
-        `${width}px stage ${index} label and caption overlap`);
+      assert.ok(state.sceneRect.width >= width - 1 && state.sceneRect.height >= height - 1, 'The scene covers the viewport');
+      assert.ok(state.point[0] > 0 && state.point[0] < width && state.point[1] > 0 && state.point[1] < height, 'The projected surface is in frame');
+      for (let segment = 1; segment < state.linePoints.length; segment++) {
+        const [x, y] = state.linePoints[segment - 1];
+        const [endX, endY] = state.linePoints[segment];
+        for (let step = 0; step <= 1; step += 0.02) {
+          const screenX = state.sceneRect.left + x + step * (endX - x);
+          const screenY = state.sceneRect.top + y + step * (endY - y);
+          assert.ok(screenX <= left + 1 || screenX >= right - 1 || screenY <= top + 1 || screenY >= bottom - 1,
+            `${width}×${height} stage ${index} leader crosses its label`);
+        }
+      }
     }
     if ([390, 1440].includes(width)) {
       await page.getByRole('heading', { name: /Operate from/ }).scrollIntoViewIfNeeded();
@@ -269,6 +285,12 @@ async function publicJourney(browser, engine) {
     }), targets[2]);
     await scroll(page, 0);
     await waitForProgress(page, 0);
+    await page.mouse.move(0, 0);
+    const forwardTarget = (targets[2] * 2 + targets[3]) / 3;
+    await scroll(page, forwardTarget);
+    await waitForProgress(page, (2 + 1 / 3) / 5);
+    await delay(350);
+    const forward = await sample(page);
 
     for (const [index, from] of targets.slice(0, -1).entries()) {
       const middle = (from + targets[index + 1]) / 2;
@@ -282,9 +304,13 @@ async function publicJourney(browser, engine) {
     assert.equal(new Set(result.hashes).size, 5, 'All interpolated frames render distinctly');
     await scroll(page, targets.at(-1));
     await waitForProgress(page, 1);
-    await scroll(page, (targets[2] + targets[3]) / 2, 'smooth');
-    await waitForProgress(page, 0.5);
+    await scroll(page, forwardTarget, 'smooth');
+    await waitForProgress(page, (2 + 1 / 3) / 5);
+    await delay(350);
     result.reverse = await sample(page);
+    assert.equal(result.reverse.label, forward.label);
+    assert.ok(Math.hypot(...result.reverse.point.map((coordinate, i) => coordinate - forward.point[i])) <= 1,
+      'Opposite scroll directions should resolve to the same projected anchor');
     await scroll(page, targets[0]);
     await waitForProgress(page, 0);
     await page.keyboard.press('PageDown');
@@ -318,7 +344,7 @@ async function publicJourney(browser, engine) {
     result.anchor = new URL(page.url()).hash;
     await scroll(page, Number.MAX_SAFE_INTEGER);
     await page.waitForFunction(() => window.innerHeight + scrollY >= document.documentElement.scrollHeight - 2);
-    await page.locator(scene).waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.querySelector('.living-canvas').getBoundingClientRect().bottom <= 0);
     result.unpinned = true;
     await scroll(page, 0);
     await page.getByRole('link', { name: 'Deploy a project' }).click();
@@ -344,7 +370,7 @@ async function mobileJourney(browser) {
     }
     await touch('touchEnd', []);
     await page.waitForFunction(() => scrollY > 420);
-    await page.waitForFunction(() => Number(document.querySelector('.living-sequence').style.getPropertyValue('--lifecycle-progress')) > 0.01);
+    await page.waitForFunction(() => Number(document.querySelector('.living-sequence').dataset.progress) > 0.01);
     const afterSwipe = await sample(page);
     await scroll(page, 0);
     const menu = page.locator('.release-mobile-menu summary');
@@ -367,10 +393,13 @@ async function mobileJourney(browser) {
 
 async function fallback(browser, engine, kind) {
   const options = { viewport: { width: 390, height: 844 },
-    ...(kind === 'reduced' || kind === 'no-js' ? { reducedMotion: 'reduce' } : {}),
+    ...(kind === 'reduced' ? { reducedMotion: 'reduce' } : {}),
     ...(kind === 'no-js' ? { javaScriptEnabled: false } : {}) };
   return withPage(browser, options, async page => {
     const diagnostics = collect(page, kind === 'no-js');
+    if (kind === 'save-data') await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'connection', { value: Object.assign(new EventTarget(), { saveData: true }) });
+    });
     if (kind === 'no-webgl') await page.addInitScript(() => {
       const getContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (mode, ...args) {
@@ -378,8 +407,9 @@ async function fallback(browser, engine, kind) {
       };
     });
     await open(page, kind !== 'no-js');
-    if (kind === 'no-webgl') await page.locator(`${scene}[data-scene-state="fallback"]`).waitFor();
-    else assert.equal(await page.locator(scene).count(), 0);
+    const reason = { reduced: 'reduced-motion', 'save-data': 'save-data', 'no-webgl': 'fallback', 'no-js': 'initial' }[kind];
+    await page.locator(`.living-sequence[data-scene-status="${reason}"]`).waitFor();
+    if (kind !== 'no-webgl') assert.equal(await page.locator(scene).count(), 0);
     assert.equal(await page.locator('.living-sequence').getAttribute('data-mode'), 'static');
     async function loadedPoster(image) {
       await image.scrollIntoViewIfNeeded();
@@ -405,7 +435,7 @@ async function fallback(browser, engine, kind) {
       await screen(page, `${engine}-${kind}-full`, { fullPage: true });
     }
     assertDiagnostics(diagnostics);
-    return { source, images, diagnostics };
+    return { source, images, reason, diagnostics };
   });
 }
 
@@ -430,23 +460,69 @@ async function graphicsLifecycle(browser) {
       }
       const original = prototype.drawArrays;
       prototype.drawArrays = function (...args) { window.livingQA.draws++; return original.apply(this, args); };
+      const uniforms = prototype.uniform4fv;
+      prototype.uniform4fv = function (location, data, ...args) {
+        if (data.length === 24) window.livingQA.assemblies = Array.from(data);
+        return uniforms.call(this, location, data, ...args);
+      };
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      let failures = 2;
+      HTMLCanvasElement.prototype.getContext = function (mode, ...args) {
+        if (mode === 'webgl2' && failures > 0) {
+          failures--;
+          return null;
+        }
+        return getContext.call(this, mode, ...args);
+      };
     });
     await open(page);
     await ready(page);
-    const result = { cycles: [] };
+    const result = { cycles: [], transientContextRecovered: true };
+    const canvas = await page.locator(scene).elementHandle();
+    const targets = await positions(page);
     const snapshot = () => page.evaluate(() => window.livingQA);
+    const overview = await snapshot();
+    assert.ok(overview.assemblies.every(value => value === 0), 'Overview uses the assembled model');
+    await delay(240);
+    assert.equal((await snapshot()).draws, overview.draws, 'A settled interactive scene should not keep drawing');
+    const motions = [
+      [0, 1, 1.25], [1, 1, 1.35], [2, 0, 0.80],
+      [3, 3, 1.25], [4, 1, 1.30], [5, 1, 1.40],
+    ];
+    result.uploadedMotion = [];
+    for (const [index, axis, minimum] of motions) {
+      await scroll(page, targets[index] + 3);
+      await waitForProgress(page, index / 5);
+      await page.waitForFunction(({ index, axis, minimum }) => window.livingQA.assemblies[index * 4 + axis] > minimum,
+        { index, axis, minimum });
+      result.uploadedMotion.push((await snapshot()).assemblies);
+    }
+    await scroll(page, 0);
+    await page.waitForFunction(() => window.livingQA.assemblies.every(value => value === 0));
     for (let cycle = 0; cycle < 3; cycle++) {
       const before = await snapshot();
       assert.ok(before.resources.Buffer > 0);
       await scroll(page, Number.MAX_SAFE_INTEGER);
-      await page.locator(scene).waitFor({ state: 'detached' });
+      await page.waitForFunction(() => document.querySelector('.living-canvas').getBoundingClientRect().bottom <= 0);
+      await delay(150);
       const offscreen = await snapshot();
       await delay(250);
       assert.deepEqual(await snapshot(), offscreen);
-      assert.ok(Object.values(offscreen.resources).every(value => value === 0));
-      await scroll(page, 0);
-      await ready(page);
-      result.cycles.push({ before, offscreen, reinitialized: await snapshot() });
+      assert.deepEqual(offscreen.resources, before.resources);
+      const states = await page.evaluate(async top => {
+        scrollTo({ top, behavior: 'instant' });
+        const root = document.querySelector('.living-sequence');
+        const states = [];
+        for (let i = 0; i < 18; i++) {
+          await new Promise(requestAnimationFrame);
+          states.push(root.dataset.mode);
+        }
+        return states;
+      }, targets[cycle + 1]);
+      assert.ok(states.every(mode => mode === 'interactive'), 'Returning to the lifecycle flashes its static poster');
+      assert.ok(await canvas.evaluate(element => document.querySelector('.living-canvas') === element));
+      assert.ok((await snapshot()).draws > offscreen.draws);
+      result.cycles.push({ before, offscreen, resumed: await snapshot(), states });
     }
     await page.evaluate(() => {
       Object.defineProperty(document, 'hidden', { configurable: true, value: true });
@@ -473,6 +549,12 @@ async function graphicsLifecycle(browser) {
       await ready(page);
       result.contextRestored = true;
     }
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.locator(scene).waitFor({ state: 'detached' });
+    assert.ok(Object.values((await snapshot()).resources).every(value => value === 0));
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await ready(page);
+    result.preferenceDisposal = true;
     return result;
   });
 }
@@ -495,14 +577,14 @@ async function main() {
     try {
       const data = report.browsers[name] = { version: browser.version(), viewports: {} };
       for (const viewport of smoke ? sizes.filter(([width]) => [390, 1440].includes(width)) : sizes) {
-        data.viewports[viewport[0]] = await check(name, `viewport ${viewport.join('×')}`, () => viewportCheck(browser, name, viewport));
+        data.viewports[viewport.join('x')] = await check(name, `viewport ${viewport.join('×')}`, () => viewportCheck(browser, name, viewport));
       }
       data.journey = await check(name, 'scroll, pointer, ambient, navigation and hover', () => publicJourney(browser, name));
       if (name === 'edge') {
         data.mobile = await check(name, 'touch and mobile navigation', () => mobileJourney(browser));
         data.graphics = await check(name, 'offscreen, background, context recovery and disposal', () => graphicsLifecycle(browser));
       }
-      for (const kind of ['reduced', 'no-webgl', 'no-js']) data[kind] = await check(name, kind, () => fallback(browser, name, kind));
+      for (const kind of ['reduced', 'save-data', 'no-webgl', 'no-js']) data[kind] = await check(name, kind, () => fallback(browser, name, kind));
     } finally { await browser.close(); }
   }
   await fs.writeFile(path.join(output, 'living-public-report.json'), JSON.stringify(report, null, 2) + '\n');

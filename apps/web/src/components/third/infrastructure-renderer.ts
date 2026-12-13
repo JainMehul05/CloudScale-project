@@ -8,7 +8,7 @@ const distanceOffsets = [0, 0.32, -0.15, 0.12, -0.17, 0.19];
 
 type Mesh = { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number };
 type Vector = [number, number, number];
-type Frame = { stages: Float32Array; pointerX: number; pointerY: number; time: number; aspect: number };
+type Frame = { stages: Float32Array; pointerX: number; pointerY: number; time: number; aspect: number; entry?: number };
 type Camera = {
   yaw: number;
   pitch: number;
@@ -26,6 +26,29 @@ const livingCamera: readonly Camera[] = [
   { yaw: -0.26, pitch: 0.66, distance: 10.5, focalLength: 2.94, target: [0.36, 0.55, 0.62] },
   { yaw: -0.61, pitch: 0.60, distance: 12.8, focalLength: 2.78, target: [-0.32, 0.40, 0.18] },
 ];
+
+const immersiveCamera: readonly Camera[] = [
+  { yaw: -0.55, pitch: 0.59, distance: 12.10, focalLength: 2.76, target: [-0.83, 0.57, -0.15] },
+  { yaw: -0.36, pitch: 0.45, distance: 10.85, focalLength: 2.76, target: [-0.48, 1.02, -0.10] },
+  { yaw: -0.11, pitch: 0.55, distance: 11.10, focalLength: 2.80, target: [0.83, 0.99, -0.04] },
+  { yaw: 0.20, pitch: 0.72, distance: 11.32, focalLength: 2.74, target: [0.98, 0.59, 0.07] },
+  { yaw: -0.30, pitch: 0.67, distance: 10.96, focalLength: 2.73, target: [0.25, 0.54, 0.47] },
+  { yaw: -0.66, pitch: 0.64, distance: 11.95, focalLength: 2.78, target: [-0.40, 0.47, 0.25] },
+];
+
+// The same coefficients drive the existing vertex groups and their 3D label anchors.
+function writeAssemblyMotion(weights: Float32Array, entry: number, motion: Float32Array) {
+  const source = weights[0] * entry;
+  const build = weights[1], deploy = weights[2], observe = weights[3], evidence = weights[4], recover = weights[5];
+  motion.set([
+    -0.30 * source, 1.45 * source, -0.42 * source, 0,
+    0.54 * build, 1.46 * build, -0.44 * build, 0,
+    0.90 * deploy, 0.88 * deploy + 0.40 * recover, -0.23 * deploy, 0.19 * deploy,
+    0, 0, 0, 1.40 * observe,
+    0.45 * evidence, 1.44 * evidence, 0.38 * evidence, 0,
+    0.66 * recover, 1.53 * recover, -0.35 * recover, 0,
+  ]);
+}
 
 export function writeStageWeights(progress: number, weights: Float32Array) {
   const position = Number.isFinite(progress) ? Math.min(5, Math.max(0, progress)) : 0;
@@ -123,6 +146,9 @@ export function infrastructureRenderer(canvas: HTMLCanvasElement, { look = "rela
   const stage = gl.getUniformLocation(program, "uStages[0]");
   const focus = living ? gl.getUniformLocation(program, "uFocus") : null;
   const incident = living ? gl.getUniformLocation(program, "uIncident") : null;
+  const immersive = living ? gl.getUniformLocation(program, "uImmersive") : null;
+  const assembly = living ? gl.getUniformLocation(program, "uAssembly[0]") : null;
+  const framing = living ? gl.getUniformLocation(program, "uFraming") : null;
   gl.useProgram(program);
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
@@ -131,8 +157,10 @@ export function infrastructureRenderer(canvas: HTMLCanvasElement, { look = "rela
   gl.clearColor(0, 0, 0, 0);
   const position: Vector = [0, 0, 0];
   const weights = new Float32Array(6);
+  const motion = new Float32Array(24);
   let sx = 0, cx = 1, sy = 0, cy = 1;
   let lensX = lens, lensY = lens, paintTime = 0;
+  let shiftX = 0, shiftY = 0, immersiveFrame = false;
 
   return {
     resize(width: number, height: number, dpr: number, low: boolean) {
@@ -149,14 +177,17 @@ export function infrastructureRenderer(canvas: HTMLCanvasElement, { look = "rela
     draw(frame: Frame) {
       weights.set(frame.stages);
       paintTime = frame.time;
-      let yaw = frame.pointerX * (living ? 0.085 : 0.12);
-      let pitch = frame.pointerY * (living ? 0.049 : 0.073);
+      immersiveFrame = living && frame.entry !== undefined;
+      let portraitZoom = 1;
+      let yaw = frame.pointerX * (immersiveFrame ? 0.034 : living ? 0.085 : 0.12);
+      let pitch = frame.pointerY * (immersiveFrame ? 0.023 : living ? 0.049 : 0.073);
       let distance = 0, targetX = 0, targetY = 0, targetZ = 0;
       if (living) {
         let litX = 0, litZ = 0;
         lensY = 0;
-        for (let i = 0; i < livingCamera.length; i++) {
-          const camera = livingCamera[i];
+        const cameras = immersiveFrame ? immersiveCamera : livingCamera;
+        for (let i = 0; i < cameras.length; i++) {
+          const camera = cameras[i];
           const weight = weights[i];
           yaw += camera.yaw * weight;
           pitch += camera.pitch * weight;
@@ -168,8 +199,29 @@ export function infrastructureRenderer(canvas: HTMLCanvasElement, { look = "rela
           litX += infrastructureAnchors[i][0].point[0] * weight;
           litZ += infrastructureAnchors[i][0].point[2] * weight;
         }
+        const entry = frame.entry ?? 1;
+        if (immersiveFrame) {
+          const portrait = Math.max(0, Math.min(1, (1.22 - frame.aspect) / 0.47));
+          const overview = 1 - entry;
+          yaw -= 0.10 * overview + 0.20 * portrait * entry;
+          pitch += 0.11 * portrait * entry - 0.07 * overview;
+          targetX += 0.83 * overview + litX * 0.42 * portrait * entry;
+          targetZ += litZ * 0.25 * portrait * entry;
+          distance += (1.15 - 0.93 * portrait) * overview;
+          portraitZoom += portrait * (0.12 + 0.24 * entry);
+          // Move the optical center down for the title, then lift the same scene into the study.
+          shiftX = 0.05 + (0.22 * (1 - portrait) - 0.05) * overview;
+          shiftY = 0.04 - (0.44 + 0.05 * portrait) * overview;
+          writeAssemblyMotion(weights, entry, motion);
+          gl.uniform4fv(assembly, motion);
+        } else {
+          shiftX = 0;
+          shiftY = 0;
+        }
         lensX = lensY / frame.aspect;
         gl.uniform2f(lensLocation, lensX, lensY);
+        gl.uniform2f(framing, shiftX, shiftY);
+        gl.uniform1i(immersive, immersiveFrame ? 1 : 0);
         gl.uniform2f(focus, litX, litZ);
         gl.uniform1f(incident, weights[4]);
       } else {
@@ -181,7 +233,7 @@ export function infrastructureRenderer(canvas: HTMLCanvasElement, { look = "rela
           distance += distanceOffsets[i] * weights[i];
         }
       }
-      distance = Math.max(distance, distance * 1.76 / frame.aspect);
+      distance = Math.max(distance, distance * (immersiveFrame ? 1.60 : 1.76) / frame.aspect) / portraitZoom;
       sx = Math.sin(yaw); cx = Math.cos(yaw); sy = Math.sin(pitch); cy = Math.cos(pitch);
       position[0] = targetX + distance * sx * cy;
       position[1] = targetY + distance * sy;
@@ -204,7 +256,20 @@ export function infrastructureRenderer(canvas: HTMLCanvasElement, { look = "rela
       const weight = weights[index];
       let [x, y, z] = anchor.point;
       // Match the same per-component transforms as the vertex program before projection.
-      if (anchor.meter) {
+      if (immersiveFrame) {
+        const offset = index * 4;
+        if (anchor.meter) {
+          const extension = motion[offset + 3] * (0.69 + 0.31 * Math.sin(paintTime * 3.3 + anchor.lift * 4));
+          y += (y - 0.73) * extension;
+        } else {
+          const lift = anchor.lift;
+          const split = index === 2 ? lift - 0.62 : lift;
+          x += split * motion[offset];
+          y += lift * motion[offset + 1];
+          z += lift * motion[offset + 2];
+          if (index === 2) y += (anchor.point[1] - 0.59) * motion[offset + 3];
+        }
+      } else if (anchor.meter) {
         y = 0.73 + (y - 0.73) * (1 + weight * (0.22 + 0.22 * Math.sin(paintTime * 3.3 + anchor.lift * 4)));
       } else {
         y += anchor.lift * weight;
@@ -222,8 +287,8 @@ export function infrastructureRenderer(canvas: HTMLCanvasElement, { look = "rela
       z -= position[2];
       const depth = -x * sx * cy - y * sy - z * cx * cy;
       if (depth < 1 || depth > 50) return { x: 0, y: 0, visible: false };
-      const horizontal = 0.5 + 0.5 * (x * cx - z * sx) * lensX / depth;
-      const vertical = 0.5 - 0.5 * (-x * sx * sy + y * cy - z * cx * sy) * lensY / depth;
+      const horizontal = 0.5 + 0.5 * ((x * cx - z * sx) * lensX / depth + shiftX);
+      const vertical = 0.5 - 0.5 * ((-x * sx * sy + y * cy - z * cx * sy) * lensY / depth + shiftY);
       return { x: horizontal, y: vertical, visible: horizontal >= 0 && horizontal <= 1 && vertical >= 0 && vertical <= 1 };
     },
     dispose,

@@ -12,6 +12,11 @@ uniform vec3 uAhead;
 uniform vec2 uLens;
 uniform float uTime;
 uniform float uStages[6];
+#ifdef LIVING_SCENE
+uniform bool uImmersive;
+uniform vec4 uAssembly[6];
+uniform vec2 uFraming;
+#endif
 out vec3 vWorld;
 out vec3 vNormal;
 out vec3 vColor;
@@ -26,6 +31,22 @@ void main() {
   float selectedWeight = 0.0;
   if (vStage >= 0) selectedWeight = uStages[vStage];
   vec3 pos = aPosition;
+#ifdef LIVING_SCENE
+  if (uImmersive) {
+    if (vStage >= 0 && vKind != 2) {
+      vec4 motion = uAssembly[vStage];
+      if (vKind == 5) {
+        float extension = motion.w * (0.69 + 0.31 * sin(uTime * 3.3 + aPart.y * 4.0));
+        pos.y += (pos.y - 0.73) * extension;
+      } else {
+        // Each runtime column has a single lift value shared by its shell and indicators.
+        float split = vStage == 2 ? aPart.y - 0.62 : aPart.y;
+        pos += vec3(split * motion.x, aPart.y * motion.y, aPart.y * motion.z);
+        if (vStage == 2) pos.y += (aPosition.y - 0.59) * motion.w;
+      }
+    }
+  } else
+#endif
   if (vKind == 5) {
     // Telemetry meters stretch from their socket. Each bar has its own phase.
     pos.y = 0.73 + (pos.y - 0.73) * (1.0 + selectedWeight * (0.22 + 0.22 * sin(uTime * 3.3 + aPart.y * 4.0)));
@@ -57,7 +78,11 @@ void main() {
   vActive = selectedWeight;
   vec3 offset = pos - uEye;
   float depth = dot(offset, uAhead);
-  gl_Position = vec4(dot(offset, uRight) * uLens.x, dot(offset, uUp) * uLens.y, depth * 1.04082 - 2.04082, depth);
+  vec2 screen = vec2(dot(offset, uRight), dot(offset, uUp)) * uLens;
+#ifdef LIVING_SCENE
+  screen += uFraming * depth;
+#endif
+  gl_Position = vec4(screen, depth * 1.04082 - 2.04082, depth);
 }
 `;
 
