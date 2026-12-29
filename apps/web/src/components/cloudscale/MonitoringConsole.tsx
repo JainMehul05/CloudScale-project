@@ -13,7 +13,7 @@ const ranges: MonitoringWindow[] = ["15m", "1h", "6h", "24h"];
 const rangeLabels: Record<MonitoringWindow, string> = { "15m": "Last 15 min", "1h": "Last hour", "6h": "Last 6 hours", "24h": "Last 24 hours" };
 const time = (value: string | Date) => new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const preciseTime = (value: string | Date) => new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-const dateTime = (value: string | Date) => new Date(value).toLocaleString();
+const dateTime = (value: string | Date) => new Date(value).toLocaleString([], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 const deploymentPath = (id: string) => "/dashboard/deployments/" + encodeURIComponent(id);
 const logsPath = (id: string) => "/dashboard/logs?deploymentId=" + encodeURIComponent(id);
 const statusText = (status: string) => status.charAt(0) + status.slice(1).toLowerCase().replaceAll("_", " ");
@@ -71,6 +71,46 @@ function Trend({ timeline, generatedAt }: Pick<Overview, "timeline" | "generated
   );
 }
 
+function ResourceHistory({ samples }: { samples: Overview["resources"][number]["samples"] }) {
+  const history = [...samples].sort((a, b) => a.at - b.at);
+  const [selectedAt, setSelectedAt] = useState<number>();
+  const selected = history.find(sample => sample.at === selectedAt) ?? history[history.length - 1];
+  const available = history.length > 1;
+  const start = history[0].at;
+  const duration = Math.max(1, history[history.length - 1].at - start);
+  const cpuFloor = Math.max(100, ...history.map(sample => sample.cpuPercent));
+  const marker = 3 + 154 * (selected.at - start) / duration;
+  const points = (values: number[], maximum: number) => values.map((value, index) =>
+    String(3 + 154 * (history[index].at - start) / duration) + "," + String(37 - 34 * value / maximum)).join(" ");
+
+  return <details className="atlas-resource-history">
+    <summary>Inspect {history.length} recorded {history.length === 1 ? "sample" : "samples"} <ChevronDown size={13} aria-hidden="true" /></summary>
+    {available && <div className="atlas-resource-graphs">
+      <figure><figcaption>CPU · {cpuFloor.toFixed(0)}% scale</figcaption>
+        <svg viewBox="0 0 160 40" role="img" aria-label="Recorded CPU utilization over time">
+          <path d="M3 37H157M3 20H157M3 3H157" className="atlas-history-grid" />
+          <polyline points={points(history.map(sample => sample.cpuPercent), cpuFloor)} />
+          <line x1={marker} x2={marker} y1="3" y2="37" />
+        </svg></figure>
+      <figure><figcaption>Memory · limit utilization</figcaption>
+        <svg viewBox="0 0 160 40" role="img" aria-label="Recorded memory utilization relative to container limit">
+          <path d="M3 37H157M3 20H157M3 3H157" className="atlas-history-grid" />
+          <polyline points={points(history.map(sample => Math.min(100, sample.memoryBytes / sample.limitBytes * 100)), 100)} />
+          <line x1={marker} x2={marker} y1="3" y2="37" />
+        </svg></figure>
+      <div className="atlas-resource-scrubber">
+        <label>Recorded sample <input type="range" min={0} max={history.length - 1}
+          value={history.indexOf(selected)} aria-valuetext={dateTime(new Date(selected.at))}
+          onChange={event => setSelectedAt(history[Number(event.target.value)].at)} />
+        </label>
+        <span>{preciseTime(new Date(start))}–{preciseTime(new Date(history[history.length - 1].at))}</span>
+      </div>
+    </div>}
+    <p className="atlas-resource-reading"><time dateTime={new Date(selected.at).toISOString()}>{dateTime(new Date(selected.at))}</time>
+      <strong>{selected.cpuPercent.toFixed(1)}% CPU · {Math.round(selected.memoryBytes / 1048576)} MiB memory</strong></p>
+  </details>;
+}
+
 function OverviewPanel({ data }: { data: Overview }) {
   const counters = [
     { title: "Running", value: data.counts.RUNNING ?? 0, icon: Activity, kind: "good", scope: "All projects" },
@@ -121,7 +161,7 @@ function OverviewPanel({ data }: { data: Overview }) {
       </div>
       {data.resources?.length > 0 && <section className="atlas-panel" aria-labelledby="atlas-resources">
         <header className="atlas-panel-heading">
-          <div><h2 id="atlas-resources">Workload resources</h2><p>Latest container samples</p></div>
+          <div><h2 id="atlas-resources">Workload resources</h2><p>Latest container samples and recorded history</p></div>
           <Cpu size={20} aria-hidden="true" />
         </header>
         <ul className="atlas-resources">
@@ -137,6 +177,7 @@ function OverviewPanel({ data }: { data: Overview }) {
                 <span>Memory</span><strong>{memory}</strong>
                 <div className="atlas-resource-track" aria-hidden="true"><i style={{ width: percent + "%" }} /></div>
               </div>
+              <ResourceHistory samples={row.samples} />
             </li>;
           })}
         </ul>

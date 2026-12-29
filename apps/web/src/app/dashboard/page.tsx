@@ -335,13 +335,13 @@ export default function DashboardPage() {
   return (
     <DashboardLayout
       title="Dashboard"
-      description="Monitor your projects, deployments, and infrastructure."
+      description="Your release workspace."
     >
       <Dialog open={isDeployModalOpen} onOpenChange={setIsDeployModalOpen}>
       <div className="space-y-8">
         <section className="workspace-overview" aria-labelledby="overview-heading">
           <div className="workspace-overview-heading">
-            <div><h2 id="overview-heading">Deployment overview</h2><p>Track releases and find projects that need attention.</p></div>
+            <div><h2 id="overview-heading">Deployment overview</h2><p>Review current workloads and deployment outcomes.</p></div>
             <DialogTrigger render={<Button type="button" variant="default" className="gap-2" />}>
               <Plus size={17} aria-hidden="true" /> New Project
             </DialogTrigger>
@@ -353,36 +353,6 @@ export default function DashboardPage() {
             </div>)}
           </dl>
         </section>
-
-        {!isDeploymentsLoading && activityRecords.length > 0 && <section className="atlas-overview-flow" aria-label="Recent deployment activity">
-          <figure className="atlas-overview-signal">
-            <div className="workspace-section-heading"><h2><Activity size={18} aria-hidden="true" /> Deployment activity</h2>
-              <div role="group" aria-label="Activity range">{[6, 24].map(hours => (
-                <button key={hours} type="button" aria-pressed={activityHours === hours} onClick={() => {
-                  setActivityHours(hours);
-                  setInspectedActivity(undefined);
-                }}>{hours} h</button>
-              ))}</div>
-            </div>
-            <div className="atlas-overview-bars" role="group" aria-label="Deployment activity intervals">{bins.map(({ start, total, failed }) => <button key={start} type="button"
-              aria-label={`${new Date(start).toLocaleString()}, ${deploymentCount(total)}, ${failed} failed`}
-              aria-pressed={inspected.start === start} onFocus={() => setInspectedActivity(start)}
-              onPointerEnter={() => setInspectedActivity(start)} onClick={() => setInspectedActivity(start)}>
-              <span aria-hidden="true" style={{ height: (total - failed) * 100 / peak + "%" }} />
-              <span aria-hidden="true" style={{ height: failed * 100 / peak + "%" }} />
-            </button>)}</div>
-            <div className="atlas-overview-axis" aria-hidden="true">
-              {[bins[0].start, bins[6].start, end].map(time => <span key={time}>{activityTime(time)}</span>)}
-            </div>
-            <figcaption><span>{activityTime(inspected.start)}–{activityTime(inspected.start + interval)} · {deploymentCount(inspected.total)} · {inspected.failed} failed</span>
-              <span>{bins.reduce((sum, bin) => sum + bin.total, 0)} shown, up to 100 recent records</span></figcaption>
-          </figure>
-          {newestFailure && <aside className="atlas-overview-incident">
-            <h3><AlertTriangle size={18} aria-hidden="true" /> Latest failed deployment</h3>
-            <p>{newestFailure.projectName}</p>
-            <Link href={`/dashboard/deployments/${newestFailure.id}/copilot`}>Analyze failure <ArrowRight size={15} aria-hidden="true" /></Link>
-          </aside>}
-        </section>}
 
         <div className="workspace-overview-grid">
           <section className="workspace-overview-releases" aria-labelledby="overview-releases-title">
@@ -403,7 +373,39 @@ export default function DashboardPage() {
             )}
           </section>
           <div id="activity" className="workspace-overview-activity"><ActivityFeed limit={10} /></div>
-          <div className="workspace-overview-projects">
+          {!isDeploymentsLoading && activityRecords.length > 0 && <section className="atlas-overview-flow" aria-label="Recent deployment activity">
+          <figure className="atlas-overview-signal">
+            <div className="workspace-section-heading"><h2><Activity size={18} aria-hidden="true" /> Deployment activity</h2>
+              <div role="group" aria-label="Activity range">{[6, 24].map(hours => (
+                <button key={hours} type="button" aria-pressed={activityHours === hours} onClick={() => {
+                  setActivityHours(hours);
+                  setInspectedActivity(undefined);
+                }}>{hours} h</button>
+              ))}</div>
+            </div>
+            <div className="atlas-overview-bars" role="group" aria-label="Deployment activity intervals">{bins.map(({ start, total, failed }) => <button key={start} type="button"
+              aria-label={`${new Date(start).toLocaleString()}, ${deploymentCount(total)}, ${failed} failed`}
+              aria-pressed={inspected.start === start} onFocus={() => setInspectedActivity(start)}
+              onPointerEnter={() => setInspectedActivity(start)} onClick={() => setInspectedActivity(start)}>
+              <span aria-hidden="true" style={{ height: (total - failed) * 100 / peak + "%" }} />
+              <span aria-hidden="true" style={{ height: failed * 100 / peak + "%" }} />
+            </button>)}</div>
+            <div className="atlas-overview-axis" aria-hidden="true">
+              <span>{activityHours}h ago · {activityTime(bins[0].start)}</span>
+              <span>{activityHours / 2}h ago · {activityTime(bins[6].start)}</span>
+              <span>Now · {activityTime(end)}</span>
+            </div>
+            <figcaption><span>{activityTime(inspected.start)}–{activityTime(inspected.start + interval)} · {deploymentCount(inspected.total)} · {inspected.failed} failed</span>
+              <span>{bins.reduce((sum, bin) => sum + bin.total, 0)} shown, up to 100 recent records</span></figcaption>
+          </figure>
+          {newestFailure && <aside className="atlas-overview-incident">
+            <h3><AlertTriangle size={18} aria-hidden="true" /> Latest failed deployment</h3>
+            <p>{newestFailure.projectName}</p>
+            <Link href={`/dashboard/deployments/${newestFailure.id}/copilot`}>Analyze failure <ArrowRight size={15} aria-hidden="true" /></Link>
+          </aside>}
+        </section>}
+
+          <div className="workspace-overview-projects" style={{ gridColumn: "1 / -1" }}>
             {/* Projects */}
             <motion.div
               initial={{ y: 20 }}

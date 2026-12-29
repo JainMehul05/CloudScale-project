@@ -95,7 +95,7 @@ export function CopilotActions({ deploymentId }: { deploymentId: string }) {
         {proposal.sourceDeploymentId !== deploymentId && <div><dt>Source deployment</dt><dd><code>{proposal.sourceDeploymentId}</code></dd></div>}
         <div><dt>Target revision</dt><dd><code>{proposal.revision}</code></dd></div>
         <div><dt>Effect</dt><dd>{proposal.consequence}</dd></div>
-        <div><dt>Approval expires at</dt><dd>{new Date(proposal.expiresAt).toLocaleTimeString()}</dd></div>
+        <div><dt>Approval expires at</dt><dd>{new Date(proposal.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })}</dd></div>
       </dl>
       <div className="copilot-action-buttons">
         <Button disabled={busy} onClick={() => request(undefined, "approve")}>Approve {proposal.action}</Button>

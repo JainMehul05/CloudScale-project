@@ -49,7 +49,7 @@ export interface DeploymentTimelineProps {
 function formatTimestamp(date: Date | string | null | undefined): string {
   if (!date) return "";
   const d = new Date(date);
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 }
 
 function formatDuration(ms: number | undefined): string {

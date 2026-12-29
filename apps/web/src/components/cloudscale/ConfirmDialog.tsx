@@ -93,11 +93,11 @@ export function ConfirmDialog({
     },
     info: {
       icon: <AlertCircle className="w-6 h-6" />,
-      iconBg: "bg-blue-500/20",
-      iconColor: "text-blue-400",
-      buttonBg: "bg-blue-500 hover:bg-blue-600",
-      buttonText: "text-white",
-      border: "border-blue-500/30",
+      iconBg: "bg-[#e5cfaa]/15",
+      iconColor: "text-[#e5cfaa]",
+      buttonBg: "bg-[#e5cfaa] hover:bg-[#f0ddb8]",
+      buttonText: "text-[#211b13]",
+      border: "border-[#e5cfaa]/35",
     },
   };
 

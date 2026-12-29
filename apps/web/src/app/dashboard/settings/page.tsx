@@ -379,11 +379,11 @@ export default function SettingsPage() {
 
                 <div className={cn(componentStyles.card.base, componentStyles.card.hover, componentStyles.card.elevated, "p-6")}>
                   <h2 className="text-lg font-semibold text-white mb-4">Active Sessions</h2>
-                  <div className="p-4 bg-white/[0.02] border border-white/10 rounded-xl">
+                  <div className="p-4 bg-[#1c1b19] border border-[#3d3935] rounded-md">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-blue-500/20 flex items-center justify-center">
-                          <Activity className="w-5 h-5 text-blue-400" />
+                        <div className="w-10 h-10 rounded-md bg-[#e5cfaa]/15 border border-[#e5cfaa]/25 flex items-center justify-center">
+                          <Activity className="w-5 h-5 text-[#e5cfaa]" />
                         </div>
                         <div>
                           <p className="font-medium text-white">Current Session</p>
@@ -426,10 +426,10 @@ export default function SettingsPage() {
                       const setChecked = item.key === "deploymentNotifications" ? setDeploymentNotifications :
                                         item.key === "securityNotifications" ? setSecurityNotifications : setEmailNotifications;
                       return (
-                        <div key={item.key} className="flex items-center justify-between p-4 bg-white/[0.02] border border-white/10 rounded-xl">
+                        <div key={item.key} className="flex items-center justify-between p-4 bg-[#1c1b19] border border-[#3d3935] rounded-md">
                           <div>
                             <p className="font-medium text-white">{item.label}</p>
-                            <p className="text-xs text-zinc-500 mt-0.5">{item.description}</p>
+                            <p className="text-xs text-zinc-400 mt-0.5">{item.description}</p>
                           </div>
                           <label className="relative inline-flex items-center cursor-pointer">
                             <input
@@ -438,7 +438,7 @@ export default function SettingsPage() {
                               onChange={(e) => setChecked(e.target.checked)}
                               className="sr-only peer"
                             />
-                            <div className="w-11 h-6 bg-white/10 peer-focus:ring-2 peer-focus:ring-blue-500/50 rounded-full peer peer-checked:bg-blue-500 peer-checked:border-blue-500 border border-white/10 transition-colors"></div>
+                            <div className="relative w-11 h-6 bg-[#2a2724] border border-[#524c44] rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-[#e5cfaa]/50 peer-checked:bg-[#e5cfaa] peer-checked:border-[#e5cfaa] transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:h-[18px] after:w-[18px] after:rounded-full after:bg-[#f4f0e9] peer-checked:after:bg-[#1a1611] peer-checked:after:translate-x-5 after:transition-transform"></div>
                           </label>
                         </div>
                       );
@@ -465,10 +465,10 @@ export default function SettingsPage() {
                         whileTap={{ scale: 0.98 }}
                         onClick={() => setTheme(option.value)}
                         className={cn(
-                          "p-6 rounded-xl border-2 transition-all text-left",
+                          "p-6 rounded-md border transition-all text-left",
                           theme === option.value
-                            ? "border-blue-500 bg-blue-500/10"
-                            : "border-white/10 hover:border-white/20 hover:bg-white/[0.02]"
+                            ? "border-[#e5cfaa] bg-[#e5cfaa]/10"
+                            : "border-[#3d3935] hover:border-[#6e6456] hover:bg-[#23211e]"
                         )}
                       >
                         <p className="font-medium text-white">{option.label}</p>
@@ -481,10 +481,10 @@ export default function SettingsPage() {
                 <div className={cn(componentStyles.card.base, componentStyles.card.hover, componentStyles.card.elevated, "p-6")}>
                   <h2 className="text-lg font-semibold text-white mb-6">Layout</h2>
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between p-4 bg-white/[0.02] border border-white/10 rounded-xl">
+                    <div className="flex items-center justify-between p-4 bg-[#1c1b19] border border-[#3d3935] rounded-md">
                       <div>
                         <p className="font-medium text-white">Compact Mode</p>
-                        <p className="text-xs text-zinc-500 mt-0.5">Reduce spacing for denser information display</p>
+                        <p className="text-xs text-zinc-400 mt-0.5">Reduce spacing for denser information display</p>
                       </div>
                       <label className="relative inline-flex items-center cursor-pointer">
                         <input
@@ -493,7 +493,7 @@ export default function SettingsPage() {
                           onChange={(e) => setCompactMode(e.target.checked)}
                           className="sr-only peer"
                         />
-                        <div className="w-11 h-6 bg-white/10 peer-focus:ring-2 peer-focus:ring-blue-500/50 rounded-full peer peer-checked:bg-blue-500 peer-checked:border-blue-500 border border-white/10 transition-colors"></div>
+                        <div className="relative w-11 h-6 bg-[#2a2724] border border-[#524c44] rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-[#e5cfaa]/50 peer-checked:bg-[#e5cfaa] peer-checked:border-[#e5cfaa] transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:h-[18px] after:w-[18px] after:rounded-full after:bg-[#f4f0e9] peer-checked:after:bg-[#1a1611] peer-checked:after:translate-x-5 after:transition-transform"></div>
                       </label>
                     </div>
                   </div>

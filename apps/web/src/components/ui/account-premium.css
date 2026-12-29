@@ -1,0 +1,35 @@
+.account-layout {
+  --surface-base:#171717;
+  --surface-panel:#20201e;
+  --surface-line:#45413c;
+  grid-template-columns:minmax(0, .83fr) minmax(0,1.17fr);
+  color:#f4f0e9;
+  background:var(--surface-base);
+}
+.account-header { padding-inline:clamp(20px,4vw,65px); }
+.account-back { color:#cac3b8; }
+.account-main { padding:clamp(36px,5vw,82px) clamp(24px,5vw,80px); }
+.account-inner { width:min(100%,430px); }
+.account-inner h1 { font-size:clamp(36px,4vw,57px); font-weight:520; letter-spacing:-.052em; }
+.account-description { color:#bbb6ad; font-size:16px; max-width:39ch; }
+.account-field { gap:8px; }
+.account-field input { height:50px; border-color:#66615a; background:#1c1b1a; border-radius:4px; transition:border-color .18s,background .18s; }
+.account-field input:hover { background:#24221f; }
+.account-field input:focus-visible { border-color:#e5cfaa; }
+.account-field input::placeholder,.account-field label span,.account-password-help { color:#bcb6aa; }
+.account-submit { border-radius:4px; }
+.account-submit:hover { background:#f0ddb8; }
+.account-other a,.account-text-button,.account-link-row > a:not(.release-button) { color:#e5cfaa; }
+.account-aside { background:#1a1918; padding:0; }
+.account-aside::before { background:radial-gradient(ellipse at 60% 40%,#b5976444,transparent 56%),repeating-linear-gradient(90deg,transparent 0 89px,#d4bd9412 89px 90px),repeating-linear-gradient(0deg,transparent 0 89px,#d4bd9412 89px 90px); }
+.account-aside-art { inset:1% -19% 23% -3%; }
+.account-aside-copy { padding:32px clamp(30px,6vw,100px) clamp(35px,7vh,86px); background:linear-gradient(transparent,#1a1918 32%); }
+.account-aside-title { font-size:clamp(39px,5.4vw,84px); color:#f4f0e9; font-weight:470; letter-spacing:-.055em; }
+.account-aside-caption { display:flex; align-items:center; gap:12px; margin-top:24px; color:#dbc7a7; font:12px/1.4 var(--font-mono); }
+.account-aside-caption i { height:1px; width:24px; background:#81725b; }
+@media (max-width:760px) {
+  .account-layout { grid-template-columns:1fr; background:radial-gradient(ellipse at 90% 2%,#52412b33,transparent 48%),#171717; }
+  .account-main { padding:42px 24px 60px; }
+  .account-inner h1 { font-size:clamp(36px,9vw,48px); }
+  .account-header { padding-inline:19px; }
+}

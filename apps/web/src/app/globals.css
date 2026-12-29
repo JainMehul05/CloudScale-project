@@ -30,8 +30,8 @@
   --font-display: var(--font-body);
   --font-mono: "IBM Plex Mono", "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   --ink-text: #f1f0e5;
-  --signal: #dbe89c;
-  --focus: #e4ecaf;
+  --signal: #e5cfaa;
+  --focus: #f0dbb8;
   --incident: #ffa391;
 }
 

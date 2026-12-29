@@ -56,7 +56,7 @@ function ToastItem({ toast, onClose }: { toast: Toast; onClose: (id: string) => 
     success: "bg-emerald-500/10 border-emerald-500/20 text-emerald-400",
     error: "bg-red-500/10 border-red-500/20 text-red-400",
     warning: "bg-amber-500/10 border-amber-500/20 text-amber-400",
-    info: "bg-blue-500/10 border-blue-500/20 text-blue-400",
+    info: "bg-[#e5cfaa]/10 border-[#e5cfaa]/25 text-[#f0ddb8]",
   };
 
   const icons = {

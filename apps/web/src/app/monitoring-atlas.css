@@ -1,7 +1,7 @@
 .atlas-ops {
   --ops-good: #a9cd9a;
   --ops-incident: var(--incident, #ff9b91);
-  --ops-signal: var(--signal, #dbe89c);
+  --ops-signal: var(--signal, #e5cfaa);
   --ops-other: #a0a694;
   --ops-mono: var(--font-mono, ui-monospace), Consolas, monospace;
   display: grid;
@@ -190,6 +190,7 @@
   font: 500 11px/1.4 var(--ops-mono);
 }
 .atlas-releases li { grid-template-columns: minmax(92px,1.15fr) minmax(80px,.55fr) minmax(75px,.55fr) minmax(0,max-content); min-height: 46px; }
+.atlas-releases li .atlas-environment { width: max-content; justify-self: start; padding: 3px 8px; border: 1px solid var(--surface-line); border-radius: 999px; background: var(--surface-input); }
 .atlas-releases li a { display: inline-flex; align-items: center; gap: 6px; }
 .atlas-releases li a svg { color: var(--surface-muted); flex: none; }
 .atlas-state { display: inline-flex; align-items: center; gap: 6px; color: var(--surface-muted); font-size: 12px; }
@@ -322,3 +323,19 @@
 @media (prefers-reduced-motion: reduce) {
   .atlas-ops button.atlas-button, .atlas-log-chevron { transition: none; }
 }
+.atlas-resource-history { grid-column: 1 / -1; border-top: 1px solid var(--surface-line); padding-block: 8px 4px; min-width: 0; }
+.atlas-resource-history summary { display: flex; align-items: center; justify-content: space-between; min-height: 35px; color: var(--ops-signal); cursor: pointer; font-size: 13px; }
+.atlas-resource-history[open] summary svg { transform: rotate(180deg); }
+.atlas-resource-graphs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.atlas-resource-graphs figure { margin: 0; padding: 12px; background: var(--surface-input); border: 1px solid var(--surface-line); }
+.atlas-resource-graphs figure figcaption { color: var(--surface-muted); font-size: 12px; }
+.atlas-resource-graphs svg { width: 100%; margin-top: 6px; overflow: visible; }
+.atlas-resource-graphs svg polyline { fill: none; stroke: var(--ops-signal); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.atlas-resource-graphs svg path { fill: none; stroke: var(--surface-line); stroke-width: .5; vector-effect: non-scaling-stroke; }
+.atlas-resource-graphs svg line { stroke: var(--ink-text); stroke-width: .7; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
+.atlas-resource-scrubber { grid-column: 1 / -1; display: grid; gap: 4px; }
+.atlas-resource-scrubber label { display: grid; gap: 4px; color: var(--surface-muted); font-size: 13px; }
+.atlas-resource-scrubber input { width: 100%; accent-color: var(--ops-signal); min-height: 32px; }
+.atlas-resource-reading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 12px; padding-block: 8px; }
+.atlas-resource-reading time { color: var(--surface-muted); }
+@media (max-width: 480px) { .atlas-resource-graphs { grid-template-columns: 1fr; } }

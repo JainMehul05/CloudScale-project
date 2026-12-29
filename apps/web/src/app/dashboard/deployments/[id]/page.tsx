@@ -47,7 +47,7 @@ function StageMap({ current, entries }: { current: DeploymentStatus; entries: De
     </ol>
     {selected && <div className="atlas-stage-observations" aria-live="polite">
       {observations.length ? observations.map((entry, position) => <p key={entry.id ?? position}>
-        {entry.timestamp && <time dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleTimeString()}</time>}<span>{entry.message.slice(0,240)}</span>
+        {entry.timestamp && <time dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })}</time>}<span>{entry.message.slice(0,240)}</span>
       </p>) : <p>No log entry is available for this stage.</p>}
     </div>}
   </section>;
@@ -152,7 +152,7 @@ function DeploymentScreen({ id }: { id: string }) {
         </div>
         <dl className="atlas-deploy-facts">
           <div><dt>Environment</dt><dd>{deployment.environment?.toLowerCase()}</dd></div>
-          <div><dt>Created</dt><dd><time dateTime={deployment.createdAt}>{new Date(deployment.createdAt).toLocaleString()}</time></dd></div>
+          <div><dt>Created</dt><dd><time dateTime={deployment.createdAt}>{new Date(deployment.createdAt).toLocaleString([], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })}</time></dd></div>
           {duration && <div><dt>Duration</dt><dd>{duration}</dd></div>}
           {deployment.retirementReason && <div><dt>Retirement</dt><dd>{deployment.retirementReason}</dd></div>}
         </dl>

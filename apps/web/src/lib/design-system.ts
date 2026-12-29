@@ -199,14 +199,14 @@ export const zIndex = {
 export const componentStyles = {
   card: {
     base: "bg-card text-card-foreground border border-border rounded-md",
-    hover: "hover:border-[#737c5f] transition-colors duration-150",
+    hover: "hover:border-[#756651] transition-colors duration-150",
     elevated: "shadow-[0_8px_24px_#0002]",
-    interactive: "bg-card border border-border rounded-md hover:bg-secondary hover:border-[#737c5f] transition-colors cursor-pointer",
+    interactive: "bg-card border border-border rounded-md hover:bg-secondary hover:border-[#756651] transition-colors cursor-pointer",
     glass: "bg-card border border-border rounded-md",
-    glassHover: "hover:border-[#737c5f] hover:bg-secondary transition-colors duration-150",
+    glassHover: "hover:border-[#756651] hover:bg-secondary transition-colors duration-150",
   },
   button: {
-    primary: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-[#edf1ba] disabled:opacity-50 disabled:cursor-not-allowed",
+    primary: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-[#f0ddb8] disabled:opacity-50 disabled:cursor-not-allowed",
     secondary: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm border border-border bg-card px-4 py-2 text-sm font-medium text-card-foreground transition-colors hover:bg-secondary",
     ghost: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm px-3 py-2 text-sm font-medium text-zinc-400 transition-colors hover:text-white hover:bg-white/5",
     danger: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm border border-[#a96f65] bg-[#492e28] px-4 py-2 text-sm font-semibold text-[#ffd3cb] transition-colors hover:bg-[#62392d]",
@@ -214,7 +214,7 @@ export const componentStyles = {
     glass: "inline-flex min-h-10 items-center justify-center gap-2 rounded-sm border border-border bg-card px-4 py-2 text-sm font-medium text-card-foreground transition-colors hover:bg-secondary",
   },
   input: {
-    base: "w-full min-w-0 min-h-11 rounded-sm border border-input bg-background px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring transition-colors",
+    base: "w-full min-w-0 min-h-11 rounded-sm border border-input bg-[#1c1b1a] px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring transition-colors",
     error: "border-[#ffa397] focus-visible:border-[#ffa397]",
     disabled: "opacity-50 cursor-not-allowed",
   },

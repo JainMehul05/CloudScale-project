@@ -215,7 +215,25 @@ export function DeploymentCopilot({ deploymentId }: { deploymentId: string }) {
         <div className="copilot-scope-meta"><code>#{deploymentId.slice(0, 12)}</code><span data-status={data.scope.status}>
           <i />{data.scope.status.replaceAll("_", " ")}</span></div>
       </header>
-      {!data.enabled ? <p className="copilot-callout" role="status">Local Copilot is disabled on this host. You can still inspect deployment details and logs.</p> :
+      {!data.enabled ? (
+        <section className="copilot-disabled-panel" role="status" aria-labelledby="copilot-disabled-heading">
+          <div className="copilot-disabled-main">
+            <p className="copilot-eyebrow">Local inference unavailable</p>
+            <h3 id="copilot-disabled-heading">Local Copilot is disabled on this host.</h3>
+            <p>All deployment records, worker logs, and monitoring telemetry remain available for manual investigation. Enable the local Ollama/Qwen3 worker integration on the host to turn on evidence-grounded investigations and approval-gated recovery proposals.</p>
+            <div className="copilot-disabled-links">
+              <Link href={`/dashboard/deployments/${encodeURIComponent(deploymentId)}`}>Open deployment details <ArrowUpRight size={14} aria-hidden="true" /></Link>
+              <Link href={`/dashboard/logs?deploymentId=${encodeURIComponent(deploymentId)}`}>Explore deployment logs <ArrowUpRight size={14} aria-hidden="true" /></Link>
+              <Link href="/dashboard/monitoring">Open monitoring <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            </div>
+          </div>
+          <dl className="copilot-disabled-facts">
+            <div><dt>Runtime mode</dt><dd>Disabled on host</dd></div>
+            <div><dt>Data boundary</dt><dd>Local only (no external LLM)</dd></div>
+            <div><dt>Manual evidence</dt><dd>Logs &amp; stage timeline active</dd></div>
+          </dl>
+        </section>
+      ) :
       <div className="copilot-columns">
         <section className="copilot-thread" aria-label="Investigation">
           <div className="copilot-thread-content">
