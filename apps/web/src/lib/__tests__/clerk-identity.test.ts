@@ -152,4 +152,33 @@ describe("clerk-identity", () => {
       expect.objectContaining({ create: expect.objectContaining({ deletedAt: expect.any(Date) }) })
     );
   });
+
+  it("syncs verified primary email changes on user.updated without wiping omitted image_url", async () => {
+    mocks.findUser
+      .mockResolvedValueOnce({ id: "internal-uuid", email: "old@example.com", identityDisabledAt: null })
+      .mockResolvedValueOnce(null);
+    const updEvent = {
+      type: "user.updated",
+      timestamp: 6000,
+      data: {
+        id: "user_abc123",
+        updated_at: 6000,
+        first_name: "Alex",
+        last_name: "Updated",
+        primary_email_address_id: "idn_new",
+        email_addresses: [{ id: "idn_new", email_address: "New@Example.com", verification: { status: "verified" } }],
+        banned: false,
+        locked: false,
+      },
+    } as unknown as WebhookEvent;
+    expect(await processClerkWebhookEvent(updEvent, "msg_email_sync")).toEqual({ ok: true, status: "processed" });
+    expect(mocks.updateUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "internal-uuid" },
+        data: expect.objectContaining({ name: "Alex Updated", email: "new@example.com" }),
+      })
+    );
+    const callData = mocks.updateUser.mock.calls[0][0].data;
+    expect("image" in callData).toBe(false);
+  });
 });

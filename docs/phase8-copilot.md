@@ -57,7 +57,7 @@ Set `TEMP`, `TMP`, and `npm_config_cache` to D: workspace folders. Stop or close
 ```powershell
 npm exec --workspace=web -- prisma generate
 node scripts/Test-Phase8Database.cjs --real
-.scriptsTest-Phase4.ps1 -Suite Phase8
+.\scripts\Test-Phase4.ps1 -Suite Phase8
 $env:CLOUDSCALE_TEST_REAL = '1'
 $env:CLOUDSCALE_COPILOT_ENABLED = '1'
 npm exec --workspace=web -- vitest run --config integration/vitest.evaluation.mts

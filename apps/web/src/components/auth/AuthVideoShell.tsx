@@ -36,18 +36,14 @@ export function AuthVideoShell({ children }: { children: ReactNode }) {
     setVideoFailed(true);
   };
   const [motionAllowed, setMotionAllowed] = useState(false);
-  const [userEnabledMotion, setUserEnabledMotion] = useState(false);
-  const [paused, setPaused] = useState(false);
   const [hidden, setHidden] = useState(false);
-  const [isDesktop, setIsDesktop] = useState(false);
 
   useEffect(() => {
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     const narrow = matchMedia("(max-width: 960px)");
     const update = () => {
       const desktop = !narrow.matches;
-      setIsDesktop(desktop);
-      const allowed = desktop && (!reduced.matches || userEnabledMotion);
+      const allowed = desktop && !reduced.matches;
       setMotionAllowed(allowed);
       if (!allowed) setReady(false);
     };
@@ -62,7 +58,7 @@ export function AuthVideoShell({ children }: { children: ReactNode }) {
       narrow.removeEventListener("change", update);
       document.removeEventListener("visibilitychange", updateVisibility);
     };
-  }, [userEnabledMotion]);
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -71,7 +67,7 @@ export function AuthVideoShell({ children }: { children: ReactNode }) {
     video.defaultMuted = true;
     video.muted = true;
     const ensurePlay = () => {
-      if (document.hidden || paused || !motionAllowed) {
+      if (document.hidden || !motionAllowed) {
         video.pause();
       } else if (video.paused && !videoFailed) {
         void video.play().catch(() => undefined);
@@ -84,14 +80,14 @@ export function AuthVideoShell({ children }: { children: ReactNode }) {
       video.removeEventListener("canplay", ensurePlay);
       document.removeEventListener("visibilitychange", ensurePlay);
     };
-  }, [videoFailed, motionAllowed, paused]);
+  }, [videoFailed, motionAllowed]);
 
   useEffect(() => {
     const pane = paneRef.current;
     const glow = chamberGlowRef.current;
     const spot = cardSpotRef.current;
     const card = cardRef.current;
-    if (!pane || !glow || !spot || !card || !motionAllowed || paused) return;
+    if (!pane || !glow || !spot || !card || !motionAllowed) return;
 
     let raf = 0;
     let active = false;
@@ -166,10 +162,10 @@ export function AuthVideoShell({ children }: { children: ReactNode }) {
       onPointerLeave();
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [motionAllowed, paused]);
+  }, [motionAllowed]);
 
   return (
-    <div className="auth-split-shell" data-motion-paused={paused || !motionAllowed || hidden}>
+    <div className="auth-split-shell" data-motion-paused={!motionAllowed || hidden}>
       <section className="auth-media-pane" aria-label="CloudScale deployment infrastructure">
         {!videoFailed && motionAllowed && (
           <video
@@ -201,22 +197,6 @@ export function AuthVideoShell({ children }: { children: ReactNode }) {
           <Link href="/" className="auth-brand" aria-label="CloudScale home">
             <Wordmark />
           </Link>
-          {isDesktop && (
-            <button
-              type="button"
-              className="auth-motion-toggle"
-              onClick={() => {
-                if (!motionAllowed) {
-                  setUserEnabledMotion(true);
-                  setPaused(false);
-                } else {
-                  setPaused(value => !value);
-                }
-              }}
-            >
-              {!motionAllowed ? "Enable animation" : paused ? "Resume animation" : "Pause animation"}
-            </button>
-          )}
         </div>
 
         <div className="auth-media-caption">

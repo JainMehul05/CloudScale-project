@@ -371,3 +371,425 @@ html[data-workspace-theme="light"] .workspace-shell .workspace-overview-metrics 
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Clerk badge contrast (Dark & Light) */
+.cloudscale-clerk-badge {
+  color: #f3eadb !important;
+  background-color: #2f2a23 !important;
+  border: 1px solid #595043 !important;
+}
+
+/* Complete high-contrast Light-mode overrides (WCAG 2.2 AA) */
+html[data-workspace-theme="light"] .workspace-shell {
+  --surface-base: #f5f3ee;
+  --surface-panel: #ffffff;
+  --surface-raised: #eae4d8;
+  --surface-input: #faf9f6;
+  --surface-line: #cec7b8;
+  --surface-muted: #524d43;
+  --ink-text: #1c1a16;
+  --background: #f5f3ee;
+  --foreground: #1c1a16;
+  --signal: #6e5222;
+  --focus: #5a4118;
+  --incident: #a3261a;
+  --color-background: #f5f3ee;
+  --color-foreground: #1c1a16;
+  --color-card: #ffffff;
+  --color-card-foreground: #1c1a16;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #1c1a16;
+  --color-secondary: #ece6d9;
+  --color-secondary-foreground: #1c1a16;
+  --color-muted: #ece6d9;
+  --color-muted-foreground: #524d43;
+  --color-border: #cec7b8;
+  --color-input: #bdb5a5;
+  --color-primary: #e5cfaa;
+  --color-primary-foreground: #1a1611;
+  --color-destructive: #a3261a;
+  --color-zinc-950: #f5f3ee;
+  --color-zinc-900: #ece6d9;
+  --color-zinc-800: #d8d2c5;
+  --color-zinc-700: #7f7768;
+  --color-zinc-600: #59544a;
+  --color-zinc-500: #524d43;
+  --color-zinc-400: #454139;
+  --color-zinc-300: #2f2c26;
+  --color-zinc-200: #1f1d19;
+  color-scheme: light;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-sidebar {
+  background: #efece5;
+  border-inline-end-color: #cec7b8;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-nav-group p {
+  color: #5c564b;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-header {
+  background: #f5f3ee;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-header-search kbd {
+  color: #3f3b33;
+  border-color: #b7ae9d;
+  background: #f5f3ee;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-nav-group a[aria-current="page"] {
+  background: #e5decb;
+  color: #1f1b13;
+  border-color: #9e8a63;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-nav-group a[aria-current="page"] svg {
+  color: #6e5222;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-account-button > span {
+  background: #e5decb;
+  color: #4f3a15;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-ledger th,
+html[data-workspace-theme="light"] .workspace-shell .workspace-ledger-source,
+html[data-workspace-theme="light"] .workspace-shell .workspace-ledger-timestamp,
+html[data-workspace-theme="light"] .workspace-shell .workspace-ledger-message {
+  color: #4f4a40;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-ledger-name,
+html[data-workspace-theme="light"] .workspace-shell .atlas-deployment-title h2,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-heading h2,
+html[data-workspace-theme="light"] .workspace-shell .atlas-setup-review h3,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-source h3,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-settings-content h3,
+html[data-workspace-theme="light"] .workspace-shell .atlas-github-panel h3,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-metrics dd,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-release-name a,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-definitions dd,
+html[data-workspace-theme="light"] .workspace-shell .atlas-runtime dd {
+  color: #1c1a16;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-ledger-name svg,
+html[data-workspace-theme="light"] .workspace-shell .workspace-ledger-source code,
+html[data-workspace-theme="light"] .workspace-shell .workspace-ledger-message button,
+html[data-workspace-theme="light"] .workspace-shell .atlas-deployment-title h2 code,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-path a,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-text-link,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-card-source,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-card-source > span,
+html[data-workspace-theme="light"] .workspace-shell .atlas-overview-incident a,
+html[data-workspace-theme="light"] .workspace-shell .atlas-release-incident a,
+html[data-workspace-theme="light"] .workspace-shell .atlas-section-heading a,
+html[data-workspace-theme="light"] .workspace-shell .atlas-ops-scope code,
+html[data-workspace-theme="light"] .workspace-shell .atlas-ops-scope a,
+html[data-workspace-theme="light"] .workspace-shell .atlas-minilink,
+html[data-workspace-theme="light"] .workspace-shell .atlas-clear,
+html[data-workspace-theme="light"] .workspace-shell .atlas-log-detail-heading a,
+html[data-workspace-theme="light"] .workspace-shell .atlas-trace,
+html[data-workspace-theme="light"] .workspace-shell .atlas-resources a code,
+html[data-workspace-theme="light"] .workspace-shell .atlas-stage-observations time {
+  color: #6e5222;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-primary {
+  background: #e5cfaa;
+  border-color: #9e8a63;
+  color: #1c1a16;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-outline,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-icon-action,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-settings-nav button,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-release-menu summary {
+  color: #2f2c26;
+  background: #faf9f6;
+  border-color: #cec7b8;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-settings-nav button[aria-pressed="true"],
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-settings-nav button:hover,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-outline:hover,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-icon-action:hover,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-card:hover {
+  background: #eae4d6;
+  border-color: #9e8a63;
+  color: #1c1a16;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-card-icon {
+  background: #ece6d9;
+  border-color: #cec7b8;
+  color: #6e5222;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-field,
+html[data-workspace-theme="light"] .workspace-shell .atlas-github-field,
+html[data-workspace-theme="light"] .workspace-shell .atlas-setup-fields legend,
+html[data-workspace-theme="light"] .workspace-shell .atlas-github-panel legend,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-branch,
+html[data-workspace-theme="light"] .workspace-shell .atlas-input-icon svg {
+  color: #2c2924;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-metrics > div:nth-child(2) dd,
+html[data-workspace-theme="light"] .workspace-shell .atlas-github-state[data-connected="true"],
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-heading [data-connection="live"] {
+  color: #1f6b3a;
+  border-color: #6fa985;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-metrics > div:nth-child(3) dd,
+html[data-workspace-theme="light"] .workspace-shell .atlas-project-danger h3,
+html[data-workspace-theme="light"] .workspace-shell .atlas-github-disconnect h4 {
+  color: #9e2d22;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-overview-signal .workspace-section-heading button[aria-pressed="true"] {
+  color: #1f1b13;
+  background: #e5decb;
+  border-color: #9e8a63;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-overview-bars button span:first-child {
+  background: #9e7a3b;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-overview-incident {
+  background: #fceeed;
+  border-inline-start-color: #a3261a;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-overview-incident p {
+  color: #6e1c14;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-release-incident {
+  background: #fceeed;
+  border-color: #dfada8;
+  border-inline-start-color: #a3261a;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-release-incident h2 {
+  color: #7d1d14;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-release-incident p {
+  color: #5f241e;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-stage-map li[data-state="active"] button {
+  background: #efe7d5;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-stage-map button > span {
+  background: #ffffff;
+  color: #524d43;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-stage-map li:is([data-state="recorded"], [data-state="active"]) button i {
+  background: #6e5222;
+  border-color: #6e5222;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-environment-controls button[aria-pressed="true"] {
+  background: #e5decb;
+  color: #1c1a16;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal {
+  background: #faf9f6;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-filters select {
+  background: #ffffff;
+  color: #1c1a16;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-filters label {
+  color: #6e5222;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-actions button,
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-notice button {
+  color: #454139;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-actions button:hover {
+  background: #ece6d9;
+  color: #1c1a16;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-line {
+  border-bottom-color: #e4dfd3;
+  color: #4f4a40;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-line code {
+  color: #1c1a16;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-line:hover {
+  background: #f0ece2;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-line[data-level="error"] {
+  background: #fceeed;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-line[data-level="error"] code {
+  color: #8f1d14;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-terminal-line[data-level="warning"] code {
+  color: #7c4d00;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-ops {
+  --ops-good: #1f6b3a;
+  --ops-incident: #a3261a;
+  --ops-signal: #6e5222;
+  --ops-other: #524d43;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-log-level {
+  color: #6e5222;
+  background: #f0e8d7;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-log-error {
+  color: #9e2d22;
+  background: #fceeed;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-log-warn,
+html[data-workspace-theme="light"] .workspace-shell .atlas-note {
+  color: #7c4d00;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-ops-tabs a[aria-current="page"],
+html[data-workspace-theme="light"] .workspace-shell .atlas-ops-tabs a:hover {
+  color: #4f3a15;
+  background: #ece6d9;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .copilot-desk {
+  --copilot-line: #cec7b8;
+  --copilot-muted: #524d43;
+  --copilot-accent: #6e5222;
+  --copilot-incident: #a3261a;
+  color: #1c1a16;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .copilot-disabled-links a,
+html[data-workspace-theme="light"] .workspace-shell .copilot-eyebrow {
+  color: #6e5222;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-settings-nav button {
+  color: #454139;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-settings-nav button[aria-pressed="true"] {
+  color: #4f3a15;
+  border-bottom-color: #6e5222;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .cloudscale-clerk-root {
+  background: #1a1916;
+  color: #f6f2eb;
+  --ink-text: #f6f2eb;
+  border-radius: 14px;
+  padding: 6px;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .cloudscale-clerk-root .text-white {
+  color: #f6f2eb;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-settings [data-slot="card"],
+html[data-workspace-theme="light"] .workspace-shell .bg-card {
+  background-color: #ffffff;
+  color: #1c1a16;
+  border-color: #cec7b8;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-settings .text-zinc-400,
+html[data-workspace-theme="light"] .workspace-shell .workspace-settings .text-zinc-500 {
+  color: #4f4a40;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .bg-primary {
+  background-color: #e5cfaa;
+  color: #1a1611;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-command-field {
+  color: #6e5222;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-command-field input,
+html[data-workspace-theme="light"] .workspace-shell .workspace-command-results li button {
+  color: #1c1a16;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .workspace-command-results li button[aria-selected="true"],
+html[data-workspace-theme="light"] .workspace-shell .workspace-command-results li button:hover {
+  background: #eae4d6;
+  border-color: #9e8a63;
+  color: #1c1a16;
+}
+
+/* Light-mode semantic status & destructive badge contrast */
+html[data-workspace-theme="light"] .workspace-shell [data-slot="badge"],
+html[data-workspace-theme="light"] .workspace-shell .group\/badge {
+  font-weight: 600;
+}
+
+html[data-workspace-theme="light"] .workspace-shell [class*="text-[#ffa397]"],
+html[data-workspace-theme="light"] .workspace-shell [class*="text-[#ff9d89]"],
+html[data-workspace-theme="light"] .workspace-shell .text-destructive {
+  color: #8f1d14 !important;
+}
+
+html[data-workspace-theme="light"] .workspace-shell [class*="text-[#a5dcae]"],
+html[data-workspace-theme="light"] .workspace-shell [class*="text-emerald-400"] {
+  color: #196133 !important;
+}
+
+html[data-workspace-theme="light"] .workspace-shell [class*="text-[#edc386]"],
+html[data-workspace-theme="light"] .workspace-shell [class*="text-amber-400"] {
+  color: #7a4c00 !important;
+}
+
+html[data-workspace-theme="light"] .workspace-shell [class*="text-purple-400"] {
+  color: #5b2d91 !important;
+}
+
+html[data-workspace-theme="light"] .workspace-shell [class*="text-cyan-400"],
+html[data-workspace-theme="light"] .workspace-shell [class*="text-blue-400"] {
+  color: #14547a !important;
+}
+
+html[data-workspace-theme="light"] .workspace-shell [class*="text-[#dbe89c]"] {
+  color: #465712 !important;
+}
+
+html[data-workspace-theme="light"] .workspace-shell [class*="text-foreground"] {
+  color: #1c1a16 !important;
+}
+
+html[data-workspace-theme="light"] .workspace-shell [class*="text-muted-foreground"] {
+  color: #524d43 !important;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .bg-destructive\/10,
+html[data-workspace-theme="light"] .workspace-shell [class*="bg-destructive/10"] {
+  background-color: #fceeed !important;
+  border-color: #dfa7a1 !important;
+}

@@ -14,12 +14,17 @@ async function handleGET() {
 
     const [totalProjects, activeProjects, runningDeployments, successfulDeployments, failedDeployments, totalDeployments] = await Promise.all([
       prisma.project.count({ where: { userId } }),
-      prisma.project.count({ where: { userId, deployments: { some: { status: "RUNNING" } } } }),
+      prisma.project.count({ where: { userId, deployments: { some: { status: "RUNNING", retirementReason: null } } } }),
       prisma.deployment.count({
-        where: { project: { userId }, status: "RUNNING" },
+        where: { project: { userId }, status: "RUNNING", retirementReason: null },
       }),
       prisma.deployment.count({
-        where: { project: { userId }, completedAt: { not: null } },
+        where: {
+          project: { userId },
+          status: { in: ["RUNNING", "STOPPED"] },
+          failedAt: null,
+          retirementReason: null,
+        },
       }),
       prisma.deployment.count({
         where: { project: { userId }, status: "FAILED" },

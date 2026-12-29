@@ -69,11 +69,24 @@ async function sendMail({ to, subject, text, html }: { to: string; subject: stri
     throw new Error("Email delivery is not configured");
   }
 
+  let parsedEndpoint: URL;
+  try {
+    parsedEndpoint = new URL(endpoint);
+  } catch {
+    throw new Error("Email delivery endpoint is invalid");
+  }
+  const hostname = parsedEndpoint.hostname.toLowerCase();
+  const isLocal = ["localhost", "127.0.0.1", "[::1]", "mail"].includes(hostname);
+  const isLinkLocal = hostname.startsWith("169.254.") || hostname === "metadata.google.internal";
+  if (isLinkLocal || (parsedEndpoint.protocol !== "https:" && !(parsedEndpoint.protocol === "http:" && isLocal))) {
+    throw new Error("Email delivery endpoint must use HTTPS or an explicit local relay");
+  }
+
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (process.env.VERIFICATION_MAIL_API_KEY) {
     headers.Authorization = `Bearer ${process.env.VERIFICATION_MAIL_API_KEY}`;
   }
-  const response = await fetch(endpoint, {
+  const response = await fetch(parsedEndpoint.toString(), {
     method: "POST",
     headers,
     signal: AbortSignal.timeout(10000),

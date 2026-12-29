@@ -195,13 +195,14 @@ node scripts/Test-Phase8Database.cjs
 .\scripts\Test-Phase4.ps1 -Suite Phase7
 ```
 
-Latest verified test results (`2026-12-29`, see [docs/FINAL_COMPLETE_TEST_REPORT.md](docs/FINAL_COMPLETE_TEST_REPORT.md)):
-- **Unit & policy suites:** `apps/web` `tsc --noEmit` **0 errors** · `eslint` **0/0** · `33/33` files / `188/188` Vitest · `apps/worker` `9/9` files / `49/49` Vitest · `npm audit` **0 vulnerabilities** · `check-compose.sh` **PASS**.
-- **Isolated Docker E2E suites:** `Core` (Phases 2–4) **PASS** · `Phase5` (GitHub CI/CD, PR previews & Copilot actions) **PASS** · `Phase7` (live Prometheus, Grafana, Loki, Tempo, alert firing/resolved webhooks, DB/collector outages, browser QA) **PASS**.
+Latest verified test results (`2026-12-30`, see [docs/FINAL_RELEASE_ACCEPTANCE_REPORT.md](docs/FINAL_RELEASE_ACCEPTANCE_REPORT.md)):
+- **Unit & policy suites:** `apps/web` `tsc --noEmit` **0 errors** · `eslint` **0/0** · `35/35` files / `202/202` Vitest · `apps/worker` `9/9` files / `49/49` Vitest · `npm audit` **0 vulnerabilities** · `check-compose.sh` **PASS** (incl. `enable_icc: "false"`).
+- **Isolated Docker E2E suites:** `Core` (Phases 2–4), `Phase5`, and `Phase7` **PASS** (`eae90dc`); `Phase8` API/Docker/rollback/outage **PASS** (note: `phase8-browser.cjs` legacy `/auth/signin` timed out).
 - **Phase 6A Terraform 1.13.5:** `fmt`, `init -backend=false`, `validate`, **`8/8` tests PASS**.
-- **Phase 8 DB:** `Test-Phase8Database.cjs` (`pgvector` `0.8.7`, migration replay, rollback, `pg_dump`/`pg_restore`) **PASS**.
-- **Live Clerk auth:** Google OAuth, Email OTP (`email_code`), JIT provisioning, anti-takeover collision protection, and server/client loop guard verified live on `cloudscale_postgres` (`21` users, `10` projects, `1` deployment).
-- **UI/UX & A11y:** Edge `1440×900`, `1917×932`, `390×844` — **0 console/page errors**, **0 horizontal overflow**, **0 axe-core WCAG 2.2 AA violations** on `/` and `/auth/clerk/sign-in`, WebGL2 `canvasState: "ready"`.
+- **Real Local AI Copilot (Ollama v`0.40.21` on RTX 4050):** `Test-Phase8Database.cjs --real` (`pgvector` `0.8.7` + `all-minilm:22m` 384-dim) **PASS** · `vitest.evaluation.mts` (`qwen3:4b-instruct-2507-q4_K_M`) **`24/24` PASS** (med `3.50 s`, p95 `4.58 s`).
+- **Live Clerk auth & Clerk-native E2E:** Google OAuth, Email OTP (`email_code`), JIT provisioning, anti-takeover, **`21/21` cross-tenant assertions**, **`6/6` Svix webhook cases**, and all legacy `/api/auth/*` returning `410 Gone`.
+- **UI/UX, Themes & A11y:** **`0` Dark + `0` Light** `axe-core` WCAG 2.2 AA violations across all **12/12** authenticated routes, **`0`** on `/` and `/auth/clerk/sign-in`, **`55/55`** responsive checks (`360×800`–`1920×1080`), **`0`** console/page/network errors, `playbackToggles: 0`, `videoAdvancing: true`.
+- **Load testing (`grafana/k6:1.6.0`):** `1,778` total requests across `smoke`/`baseline`/`moderate` — **`0%` errors**, `moderate` `30.66 RPS` / p95 `31.17 ms`.
 
 See [docs/TESTING.md](docs/TESTING.md) and [docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md](docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md) for full commands, results, and lab vs. field caveats.
 
@@ -218,7 +219,13 @@ See [docs/TESTING.md](docs/TESTING.md) and [docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.
 | [docs/SECURITY.md](docs/SECURITY.md) | Security boundaries, redaction, threat mitigations & advisories |
 | [docs/GENAI-COPILOT.md](docs/GENAI-COPILOT.md) | Ollama, Qwen3, pgvector & human-approval setup |
 | [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) | Terraform Phase 6A/6B design & validation |
-| [docs/CLOUDSCALE_COMPLETE_PROJECT_REPORT.md](docs/CLOUDSCALE_COMPLETE_PROJECT_REPORT.md) | Master project report: architecture, Phases 1–8, security, UI/UX & verification |
+| [docs/FINAL_RELEASE_ACCEPTANCE_REPORT.md](docs/FINAL_RELEASE_ACCEPTANCE_REPORT.md) | Definitive pre-deployment acceptance report (real AI, Clerk E2E, `k6`, Dark/Light/Compact QA, security) |
+| [docs/FINAL_SECURITY_ACCEPTANCE.md](docs/FINAL_SECURITY_ACCEPTANCE.md) | Threat model matrix, 42-route authorization audit & sanitized Git history summary |
+| [docs/FINAL_AI_COPILOT_EVALUATION.md](docs/FINAL_AI_COPILOT_EVALUATION.md) | Live Ollama `qwen3` + `all-minilm` + `pgvector` benchmark & evaluation results |
+| [docs/FINAL_FRONTEND_QA_REPORT.md](docs/FINAL_FRONTEND_QA_REPORT.md) | Public, auth & 12-route Dark/Light/Compact + 11-viewport accessibility QA |
+| [docs/FINAL_BUG_FIX_REPORT.md](docs/FINAL_BUG_FIX_REPORT.md) | Complete bug & repair log for this release pass |
+| [docs/FINAL_REMAINING_TASKS.md](docs/FINAL_REMAINING_TASKS.md) | Remaining user actions, external integrations & AWS deployment prerequisites |
+| [docs/CLOUDSCALE_COMPLETE_PROJECT_REPORT.md](docs/CLOUDSCALE_COMPLETE_PROJECT_REPORT.md) | Earlier master project report (superseded by `FINAL_RELEASE_ACCEPTANCE_REPORT.md`) |
 | [docs/FINAL_COMPLETE_TEST_REPORT.md](docs/FINAL_COMPLETE_TEST_REPORT.md) | Complete Phase 1–8 test matrix, bugs fixed & UI/UX report |
 | [docs/CLERK_SETUP.md](docs/CLERK_SETUP.md) | Clerk auth configuration, webhooks & cutover checklist |
 | [docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md](docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md) | Complete Field Station audit & requirement matrix |

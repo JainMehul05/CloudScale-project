@@ -104,6 +104,11 @@ async function main() {
   try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.name));
+    page.on('response', res => {
+      if (res.status() >= 400 && !res.url().includes('favicon')) {
+        console.warn(`HTTP ${res.status()} ${res.request().method()} ${res.url()}`);
+      }
+    });
     await page.goto(base + '/auth/signin');
     await page.getByLabel('Email', { exact: true }).fill('phase5-owner@example.test');
     await page.getByLabel('Password', { exact: true }).fill('Phase5!DisposableFixture');

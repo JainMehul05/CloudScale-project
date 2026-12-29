@@ -1,7 +1,6 @@
 require("dotenv").config();
 
 const { Worker, Queue } = require('bullmq');
-const axios = require('axios');
 const { createDockerClient } = require('./docker-client');
 const { startLifecycleWorker } = require('./lifecycle-worker');
 const { PrismaClient } = require('@prisma/client');
@@ -236,31 +235,32 @@ function validateRepoUrl(url) {
 
 function sanitizeEnvVars(envVars) {
   const sanitized = {};
-  const dangerousKeys = [
-    'PATH', 'HOME', 'USER', 'SHELL', 'LD_PRELOAD', 'LD_LIBRARY_PATH',
-    'DOCKER_', 'KUBERNETES_', 'AWS_', 'GOOGLE_', 'AZURE_',
-    'DATABASE_URL', 'REDIS_URL', 'SECRET', 'PASSWORD', 'TOKEN', 'KEY'
-  ];
-  
+  const blockedExact = new Set([
+    'PATH', 'HOME', 'USER', 'SHELL', 'HOSTNAME', 'PORT', 'HOST',
+    'LD_PRELOAD', 'LD_LIBRARY_PATH', 'NODE_OPTIONS',
+    'GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_ALLOW_PROTOCOL', 'GIT_TERMINAL_PROMPT',
+  ]);
+  const blockedPrefixes = ['DOCKER_', 'KUBERNETES_', 'CLOUDSCALE_'];
+
   for (const [key, value] of Object.entries(envVars)) {
     if (typeof key !== 'string' || typeof value !== 'string') continue;
-    
+
     const upperKey = key.toUpperCase();
-    const isDangerous = dangerousKeys.some(dk => upperKey.includes(dk));
-    
-    if (isDangerous) {
-        console.warn('[Security] Blocked a potentially dangerous environment variable.');
+    const isBlocked = blockedExact.has(upperKey) || blockedPrefixes.some(prefix => upperKey.startsWith(prefix));
+
+    if (isBlocked) {
+      console.warn(`[Security] Blocked reserved runtime environment variable: ${key}`);
       continue;
     }
-    
+
     if (key.length > 100 || value.length > 5000) {
       console.warn('[Security] Skipped an environment variable that exceeded the size limit.');
       continue;
     }
-    
+
     sanitized[key] = value;
   }
-  
+
   return sanitized;
 }
 
@@ -270,69 +270,6 @@ function checkDockerfileExists(dir) {
     throw new Error('Dockerfile not found at repository root. A Dockerfile is required for deployment.');
   }
   return true;
-}
-
-function getModelConfig(modelName) {
-  const models = {
-    glm52: {
-      name: 'GLM 5.2',
-      apiBase: 'https://open.bigmodel.cn/api/paas/v4',
-      apiKeyEnv: 'GLM_API_KEY',
-      defaultParams: {
-        model: 'glm-5.2',
-        temperature: 0.7,
-        maxTokens: 4096,
-      },
-    },
-    nemotron3: {
-      name: 'Nemotron 3 Ultra 550B',
-      apiBase: 'https://api.nvidia.com/v1',
-      apiKeyEnv: 'NEMOTRON_API_KEY',
-      defaultParams: {
-        model: 'nemotron-3-ultras',
-        temperature: 0.7,
-        maxTokens: 8192,
-      },
-    },
-  };
-
-  return models[modelName] || null;
-}
-
-async function inferWithModel(modelName, messages, customParams = {}) {
-  const config = getModelConfig(modelName);
-  if (!config) {
-    throw new Error(`Unknown model: ${modelName}`);
-  }
-
-  const apiKey = process.env[config.apiKeyEnv];
-  if (!apiKey) {
-    throw new Error(`Missing API key: ${config.apiKeyEnv}. Set it in .env file.`);
-  }
-
-  const params = {
-    ...config.defaultParams,
-    ...customParams,
-  };
-
-  const response = await axios.post(
-    `${config.apiBase}/chat/completions`,
-    {
-      model: params.model,
-      messages,
-      temperature: params.temperature,
-      max_tokens: params.maxTokens,
-    },
-    {
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      timeout: 120000,
-    }
-  );
-
-  return response.data.choices[0].message.content;
 }
 
 function detectFramework(dir) {
@@ -444,7 +381,8 @@ function createTarStream(dir) {
         const fullPath = path.join(currentDir, item);
         const relPath = path.join(relativePath, item);
 
-        if (item === '.git' || item === 'node_modules' || item === '.env' || item.startsWith('.env.')) {
+        const lower = item.toLowerCase();
+        if (lower === '.git' || lower === 'node_modules' || lower === '.env' || lower.startsWith('.env.')) {
           continue;
         }
 
@@ -471,29 +409,6 @@ function createTarStream(dir) {
     pack.finalize();
     resolve(pack);
   });
-}
-
-async function stopAndRemoveContainer(containerId, containerName) {
-  if (!containerId) return;
-  try {
-    const container = docker.getContainer(containerId);
-    await container.stop({ t: 10 }).catch(() => {});
-    await container.remove({ force: true }).catch(() => {});
-    console.log(`[Container] Stopped and removed: ${containerName || containerId}`);
-  } catch (err) {
-    console.error(`[Container] Failed to stop/remove ${containerId}:`, err.message);
-  }
-}
-
-async function removeDockerImage(imageName) {
-  if (!imageName) return;
-  try {
-    const image = docker.getImage(imageName);
-    await image.remove({ force: true }).catch(() => {});
-    console.log(`[Image] Removed: ${imageName}`);
-  } catch (err) {
-    console.error(`[Image] Failed to remove ${imageName}:`, err.message);
-  }
 }
 
 async function performHealthCheck(containerId, port, frameworkName = 'unknown', settings, maxRetries = 10, intervalMs = 3000) {
@@ -944,11 +859,6 @@ const worker = new Worker(
     connection: redisConnection,
     maxStalledCount: 2,
     stalledInterval: 30000,
-    attempts: 3,
-    backoff: {
-      type: 'exponential',
-      delay: 5000,
-    },
     removeOnComplete: { count: 100 },
     removeOnFail: { count: 50 },
   }
@@ -1089,9 +999,28 @@ worker.on('failed', (job, err) => {
   const errorMessage = cleanLogs(err instanceof Error ? err.message : String(err));
   telemetry.metrics()?.jobs.inc({ event: 'failed' });
   telemetry.event('job.failed', 'error', { deploymentId: job?.data?.deploymentId });
-  
-  if (job?.data?.deploymentId) {
-    publishLog(job.data.deploymentId, 'FAILED', `Job failed: ${errorMessage}`, DEPLOYMENT_STAGES.FAILED.progress);
+
+  const deploymentId = job?.data?.deploymentId;
+  if (deploymentId) {
+    publishLog(deploymentId, 'FAILED', `Job failed: ${errorMessage}`, DEPLOYMENT_STAGES.FAILED.progress);
+    const now = new Date();
+    prisma.deployment.updateMany({
+      where: {
+        id: deploymentId,
+        retirementReason: null,
+        status: { in: ['VALIDATING', 'CLONING', 'DETECTING', 'BUILDING', 'STARTING', 'HEALTH_CHECK'] },
+      },
+      data: {
+        status: 'FAILED',
+        failedAt: now,
+        completedAt: now,
+        logs: errorMessage,
+        githubStatusAttempts: 0,
+        githubStatusRetryAt: now,
+      },
+    }).then((result) => {
+      if (result.count) telemetry.transition('FAILED', deploymentId);
+    }).catch(() => {});
   }
 });
 

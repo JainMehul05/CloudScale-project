@@ -37,5 +37,6 @@ export const clerkAppearance = {
     footer: "cloudscale-clerk-footer",
     footerAction: "cloudscale-clerk-footer-action",
     footerActionLink: "cloudscale-clerk-link",
+    badge: "cloudscale-clerk-badge",
   },
 } satisfies NonNullable<ComponentProps<typeof SignIn>["appearance"]>;

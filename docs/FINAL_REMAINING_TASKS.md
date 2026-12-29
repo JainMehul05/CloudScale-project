@@ -1,27 +1,33 @@
 # Final Remaining Tasks
 
-Only genuinely remaining actions, external integrations, deferred infrastructure, and public-production blockers are listed below.
+Only genuinely remaining user decisions, external integrations, production deployment prerequisites, and optional backlog items remain below. *(Clerk dev keys, additive DB migrations, real Ollama AI verification, `k6` load testing, 12-route Light/Dark/Compact QA, security/architecture audits, and hosted CI on `eae90dc` are all DONE — see [FINAL_RELEASE_ACCEPTANCE_REPORT.md](./FINAL_RELEASE_ACCEPTANCE_REPORT.md).)*
 
-## User actions
+## User actions genuinely required
 
-1. **Add free Clerk development keys** — Follow [CLERK_MANUAL_SETUP_CHECKLIST.md](./CLERK_MANUAL_SETUP_CHECKLIST.md) (`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, optional `CLERK_WEBHOOK_SIGNING_SECRET`). *Blocks live sign-in locally; does not block building or running public pages.*
-2. **Approve additive database migrations** — Run `npx prisma migrate deploy --schema=apps/worker/prisma/schema.prisma` to apply `20261229150000_deployment_notifications`, `20261229180000_clerk_identity`, and `20261229190000_notification_disabled_guard`. Backup verified at `D:\CloudScale-workspace\backups\clerk-migration\pre-clerk-20261229-190543.dump`. *Blocks Clerk identity mapping and notification deliveries on the live dev DB.*
-3. **Approve existing-user migration & Auth.js removal** — Review `node scripts/clerk-migration.cjs` dry-run output; after confirming live Clerk flows and approving cutover, remove `next-auth` / `@auth/prisma-adapter` and legacy rollback handlers.
-4. **Rotate any historical credentials** — If `cloudscale_backup.sql` or `test_env.json` ever contained real secrets, rotate them and decide whether to rewrite Git history.
-5. **Subjective visual & physical-device review** — Inspect the updated floating glassmorphic auth UI and light/compact workspace modes on your preferred displays/phones.
-6. **Git staging / commit / push approval** — Review `git status` and approve commit groups before any `git add`, `git commit`, or `git push`.
+1. **Decide on the 1 collided local account (`ClerkIdentityState` tombstone)** — Your first Clerk Email-OTP account safely triggered the anti-takeover guard against an unmapped local row (`0` projects, `0` deployments). Decide whether to explicitly link it or use a different email address.
+2. **Approve legacy Auth.js cutover & dependency removal** — After you confirm live GitHub OAuth & password recovery interactively, approve migrating `NEXTAUTH_SECRET`/`NEXTAUTH_URL` to provider-neutral env vars and removing `next-auth`, `@auth/prisma-adapter`, legacy rollback endpoints, and legacy DB tables (preserving `User.lockedUntil`).
+3. **Historical credential rotation decision** — `cloudscale_backup.sql` (added `5187c83`) and `test_env.json` (added `bba0a5c`) were removed from HEAD in `a3f1a13` but remain recoverable in Git history. Rotate any credential historically stored in them and decide whether to rewrite history with `git filter-repo`.
+4. **Interactive manual browser checks** — Click through live **GitHub OAuth** sign-in, **password reset** email link, and **physical mobile / Safari** display review (not automatable locally without external credentials/devices).
 
-## External integration verification
+## External integrations (can be completed before AWS)
 
-- **Live Clerk E2E** (Google OAuth, GitHub OAuth, email OTP, password recovery, webhook ban/delete sync) — requires Clerk keys and HTTPS webhook endpoint.
-- **Live GitHub App integration** — requires `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, and HTTPS callback URL.
-- **Live deployment outcome email delivery** — optional; requires `RESEND_API_KEY` + `RESEND_FROM_EMAIL` (auth emails are handled by Clerk).
-- **Live production alert receivers** (Slack/email/PagerDuty) — requires receiver credentials.
-- **Fresh live Ollama AI Copilot run** — requires running local Ollama (`qwen3:4b` + embedding model) on the host (not running during this session).
-- **Hosted GitHub Actions CI run** — requires approved push to GitHub.
+- **Live Clerk webhook delivery** — Expose HTTPS endpoint for `POST /api/webhooks/clerk` and set `CLERK_WEBHOOK_SIGNING_SECRET` (already verified locally with signed Svix fixtures: `6/6` cases PASS).
+- **Live GitHub App installation & webhooks** — Configure `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, and HTTPS callback URL (already verified locally with HMAC fixtures).
+- **Live deployment outcome email delivery** — Optional; set `RESEND_API_KEY` + `RESEND_FROM_EMAIL` (auth emails are handled by Clerk).
+- **Live production alert receivers** — Configure Slack/email/PagerDuty credentials for Alertmanager.
 
-## Deferred infrastructure & public-production blockers
+## Production deployment prerequisites (Phase 6B)
 
-- **Dedicated isolated builder host / hostile multi-tenant isolation** (`CLOUDSCALE_BUILDER_HOST`, mTLS certs, egress/IMDS firewalling, microVM/Firecracker/Kata/gVisor verification). Blocks unrestricted public multi-tenant production (`CLOUDSCALE_PUBLIC_EXECUTION=1` remains hard-gated).
-- **Phase 6B AWS provisioning** — VPC/EC2/RDS/Redis ACLs, domain/DNS/TLS, `CLOUDSCALE_OPERATOR_CIDRS`, secrets management, IMDSv2 hop-limit=1.
-- **Secondary hardening backlog (Low)** — Redis `requirepass`/ACLs, non-root `USER` in `apps/web/Dockerfile`, `user.updated` verified primary email sync, `activity` pagination clamp, `env` POST strict type/length validation, `git clone` `GIT_ALLOW_PROTOCOL=https` parity, and `VERIFICATION_MAIL_ENDPOINT` HTTPS validation.
+- **Dedicated isolated builder host / hostile multi-tenant isolation** — Required before accepting untrusted builds (`CLOUDSCALE_PUBLIC_EXECUTION=1` remains blocked in code). Configure `CLOUDSCALE_BUILDER_HOST`, mTLS certs, rootless BuildKit or gVisor/Firecracker/Kata sandbox, and drop `DAC_OVERRIDE` / enforce non-root workload `User`.
+- **Phase 6B AWS provisioning** — Provision VPC/EC2/RDS/Redis ACLs, domain/DNS/TLS, `CLOUDSCALE_OPERATOR_CIDRS`, `TRUSTED_CLIENT_IP_HEADER`, secrets manager, IMDSv2 hop-limit=1, and execute `terraform apply` only after explicit approval.
+
+## Optional future hardening & test backlog
+
+- **Platform container hardening:** Add non-root `USER node`, `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, and digest-pinned base images in `apps/web/Dockerfile` and `apps/worker/Dockerfile`.
+- **Redis authentication:** Enable `requirepass`/ACLs across Compose files and `ioredis`/BullMQ clients.
+- **Database maintenance & consolidation:** Add TTL cleanup jobs for `ClerkWebhookDelivery`, `GitHubDelivery`, `EmailOtpChallenge`, `PasswordResetToken`; add `processedAt` index on `ClerkWebhookDelivery`; consolidate duplicated `apps/web/prisma` and `apps/worker/prisma` schemas/migrations with `.gitattributes` LF rules.
+- **Provider-neutral signing & URLs:** Replace `NEXTAUTH_SECRET` in `actions-policy.ts` and `NEXTAUTH_URL` in URL helpers with `CLOUDSCALE_ACTION_SIGNING_SECRET` / `CLOUDSCALE_PUBLIC_URL`.
+- **Streaming tar & serialized build logs:** Convert `worker.js` `createTarStream` from sync `readFileSync` to streaming `createReadStream` and serialize `publishLog` per job.
+- **Legacy `phase8-browser.cjs` harness fix:** Align random host port (`127.0.0.1:<port>`) with legacy `NEXTAUTH_URL` or migrate `phase8-browser.cjs` to Clerk ticket sign-in so the real-model Chromium DOM flow runs cleanly end-to-end.
+- **Broader API/SSE rate limits & strict CSP:** Add per-user rate limits on project/deploy/lifecycle/SSE endpoints and evaluate nonce-based CSP headers.
+- **Physical device & screen-reader QA:** Manual NVDA/VoiceOver pass and Safari/iOS/Android hardware verification.

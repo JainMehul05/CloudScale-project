@@ -25,7 +25,7 @@ async function waitForContainerRemoval(container, deadlineMs = 5000) {
   }
 }
 
-async function handleStopJob({ prisma, docker, testRun }, data) {
+async function handleStopJob({ prisma, docker, testRun, telemetry }, data) {
   const { deploymentId, projectId, containerId } = data;
   if (!deploymentId || !projectId) {
     return { ok: false, status: 400, error: 'Invalid stop request payload.' };
@@ -104,6 +104,7 @@ async function handleStopJob({ prisma, docker, testRun }, data) {
   });
 
   if (updated.count) {
+    telemetry?.transition?.('STOPPED', deploymentId);
     return { ok: true, status: 200, message: 'Deployment stopped successfully' };
   }
   const latest = await prisma.deployment.findUnique({
@@ -202,7 +203,7 @@ async function handleLifecycleJob(deps, job) {
 function startLifecycleWorker({ prisma, docker, redisConnection, deploymentsDir, testRun, telemetry }) {
   const lifecycleWorker = new Worker(
     LIFECYCLE_QUEUE,
-    (job) => handleLifecycleJob({ prisma, docker, deploymentsDir, testRun }, job),
+    (job) => handleLifecycleJob({ prisma, docker, deploymentsDir, testRun, telemetry }, job),
     {
       connection: redisConnection,
       concurrency: 4,

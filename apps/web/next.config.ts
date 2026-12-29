@@ -1,8 +1,23 @@
 import type { NextConfig } from "next";
 
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+];
+
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["172.16.0.2"],
   output: "standalone",
+  async headers() {
+    return [
+      {
+        source: "/((?!deployments/).*)",
+        headers: securityHeaders,
+      },
+    ];
+  },
   serverExternalPackages: [
     "pg", "pino", "prom-client", "@opentelemetry/sdk-trace", "@opentelemetry/sdk-logs",
     "@opentelemetry/api", "@opentelemetry/core", "@opentelemetry/resources", "@opentelemetry/context-async-hooks",

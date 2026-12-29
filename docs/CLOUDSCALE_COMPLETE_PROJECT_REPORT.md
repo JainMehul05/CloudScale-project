@@ -1,5 +1,7 @@
 # CloudScale — Complete Project Engineering & Verification Report
 
+> **Reconciliation note (2026-12-30):** This earlier summary predates commit `eae90dc` (all GitHub Actions CI green: `52589145824`, `52589145864`) and the final acceptance pass (`251/251` unit tests, `42` total obsolete files removed, real Ollama `qwen3` `24/24`, Clerk-native 2-tenant E2E + Svix webhooks, `k6` load testing, and `0/0` Dark/Light axe across 12 workspace routes). See [FINAL_RELEASE_ACCEPTANCE_REPORT.md](FINAL_RELEASE_ACCEPTANCE_REPORT.md) for the authoritative release verdict and updated metrics.
+
 **Last updated:** 2026-12-29  
 **Repository:** `https://github.com/JainMehul05/CloudScale-project`  
 **Primary branch:** `main`  

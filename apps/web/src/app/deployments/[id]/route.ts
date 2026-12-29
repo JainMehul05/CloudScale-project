@@ -1,7 +1,10 @@
+import { observeRoute } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { Deployment } from "@prisma/client";
+
+const MAX_PROXY_BODY_BYTES = 10 * 1024 * 1024;
 
 async function checkDeploymentOwnership(deploymentId: string, userId: string) {
   const deployment = await prisma.deployment.findUnique({
@@ -33,15 +36,31 @@ async function proxyRequest(deployment: Deployment, request: NextRequest) {
   headers.delete("connection");
   headers.delete("cookie");
   headers.delete("authorization");
+  headers.delete("proxy-authorization");
+  for (const key of [...headers.keys()]) {
+    if (key.toLowerCase().startsWith("x-clerk-")) headers.delete(key);
+  }
   headers.set("x-forwarded-host", request.headers.get("host") || "");
   headers.set("x-forwarded-proto", "http");
 
   try {
+    let body: ArrayBuffer | undefined;
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      const contentLength = Number(request.headers.get("content-length") || "0");
+      if (Number.isFinite(contentLength) && contentLength > MAX_PROXY_BODY_BYTES) {
+        return NextResponse.json({ error: "Request body too large" }, { status: 413 });
+      }
+      body = await request.arrayBuffer();
+      if (body.byteLength > MAX_PROXY_BODY_BYTES) {
+        return NextResponse.json({ error: "Request body too large" }, { status: 413 });
+      }
+    }
     const response = await fetch(url, {
       method: request.method,
       headers,
-      body: request.method !== "GET" && request.method !== "HEAD" ? await request.arrayBuffer() : undefined,
+      body,
       redirect: "manual",
+      signal: AbortSignal.timeout(30_000),
     });
 
     const responseHeaders = new Headers(response.headers);
@@ -67,7 +86,7 @@ async function proxyRequest(deployment: Deployment, request: NextRequest) {
   }
 }
 
-export async function GET(
+async function handleProxy(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -101,30 +120,8 @@ export async function GET(
   }
 }
 
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  return GET(request, { params });
-}
-
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  return GET(request, { params });
-}
-
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  return GET(request, { params });
-}
-
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  return GET(request, { params });
-}
+export const GET = observeRoute("/deployments/:id", "GET", handleProxy);
+export const POST = observeRoute("/deployments/:id", "POST", handleProxy);
+export const PUT = observeRoute("/deployments/:id", "PUT", handleProxy);
+export const PATCH = observeRoute("/deployments/:id", "PATCH", handleProxy);
+export const DELETE = observeRoute("/deployments/:id", "DELETE", handleProxy);

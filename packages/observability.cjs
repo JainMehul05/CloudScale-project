@@ -33,7 +33,7 @@ function redactText(input, values = []) {
   return text
     .replace(/-----BEGIN [^-\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\n]*PRIVATE KEY-----|$)/gi, '[redacted private key]')
     .replace(/\b(?:postgres(?:ql)?|rediss?|mysql|https?):\/\/[^\s/@]+(?::[^\s/@]*)?@/gi, '[redacted credentials]@')
-    .replace(/\b(?:github_pat_[\w]+|gh[pousr]_[\w]+|sk_(?:test|live)_[\w-]+|whsec_[\w+/=-]+|(?:AKIA|ASIA)[0-9A-Z]{16})\b/g, '[redacted token]')
+    .replace(/\b(?:github_pat_[\w]+|gh[pousr]_[\w]+|sk_(?:test|live)_[\w-]+|whsec_[\w+/=-]+|re_[A-Za-z0-9_]{16,}|xox[baprs]-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+|(?:AKIA|ASIA)[0-9A-Z]{16})\b/g, '[redacted token]')
     .replace(/\b(?:authorization|set-cookie|cookie)\s*:\s*[^\r\n]+/gi, '[redacted header]')
     .replace(/\b(?:bearer|basic)\s+[\w~+/=.-]+/gi, '[redacted authorization]')
     .replace(/((?:["']?[\w.-]*(?:password|secret|token|api[_-]?key|private[_-]?key|credential|database[_-]?url)[\w.-]*["']?)\s*[=:]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi, '$1[redacted]')

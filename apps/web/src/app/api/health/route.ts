@@ -7,14 +7,17 @@ async function handleGET() {
     // Check database connectivity
     await prisma.$queryRaw`SELECT 1`;
     
-    return NextResponse.json({ 
-      status: "healthy", 
-      timestamp: new Date().toISOString(),
-      checks: {
-        database: "ok",
-        web: "ok"
-      }
-    });
+    return NextResponse.json(
+      { 
+        status: "healthy", 
+        timestamp: new Date().toISOString(),
+        checks: {
+          database: "ok",
+          web: "ok"
+        }
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
     console.error("Health check failed:", error);
     return NextResponse.json(
@@ -26,7 +29,7 @@ async function handleGET() {
           web: "ok"
         }
       },
-      { status: 503 }
+      { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

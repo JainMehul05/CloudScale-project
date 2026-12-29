@@ -13,4 +13,4 @@ Please include:
 
 ## Scope & Known Limitations
 
-CloudScale is a self-hosted deployment platform. Please review [docs/SECURITY.md](docs/SECURITY.md) for documented security boundaries (including Docker socket exposure for build workers and current transitive `npm audit` advisories) before reporting already-documented design constraints.
+CloudScale is a self-hosted deployment platform. Please review [docs/SECURITY.md](docs/SECURITY.md) for documented security boundaries (including worker Docker socket exposure in `trusted-local` mode, historical Git artifact notes, and current `npm audit` status) before reporting already-documented design constraints.

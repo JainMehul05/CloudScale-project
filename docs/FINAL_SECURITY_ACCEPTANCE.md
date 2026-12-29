@@ -1,0 +1,68 @@
+# CloudScale Final Security Acceptance Report
+
+- **Date:** 2026-12-30 (IST)
+- **Baseline reviewed:** `eae90dc660e4570f894a7e0bc6a417127e6183fe` (plus verified repairs in this release pass)
+- **Review mode:** Independent read-only security review + live runtime/header/Clerk-native E2E verification + `npm audit`
+- **Secret handling:** Zero secret values, API keys, tokens, hashes, or personal emails/names are printed anywhere in this document.
+
+## Verdict Summary
+
+- **Critical vulnerabilities in default Clerk mode:** **0**
+- **High risk (deferred for hostile public multi-tenancy):** **1** (`SEC-01` — host Docker socket in `trusted-local` worker mode; explicitly blocked from public execution via `CLOUDSCALE_PUBLIC_EXECUTION`)
+- **`npm audit --audit-level=low`:** **0 vulnerabilities** (after pruning unused `axios` and `groq-sdk` from `apps/worker/package.json`) — *note: 0 audit advisories does not guarantee complete security*
+- **Web container Docker decoupling:** Verified live (`cloudscale_web` `hasDockerSock=false`, no `dockerode` dep, `compose.aws.yml` strips socket & `DOCKER_HOST` in `isolated` mode via `check-compose.sh`)
+- **HTTP security headers:** Verified live on `cloudscale_web` (`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cache-Control: no-store` on `/api/health`)
+
+## Findings Status Matrix
+
+| ID | Severity | Domain | Original Finding | Current Status |
+| --- | --- | --- | --- | --- |
+| SEC-01 | High (Release Blocker for Public Hostile Multi-Tenancy) | Container Isolation | `cloudscale_worker` mounts `/var/run/docker.sock` in `trusted-local` mode; workloads share kernel and add `CHOWN`/`DAC_OVERRIDE`/`SETGID`/`SETUID`. | **DEFERRED / GATED** (`CLOUDSCALE_PUBLIC_EXECUTION=1` rejected; AWS Compose strips socket in `isolated` mode) |
+| SEC-02 | Medium | Redis Network Auth | Local/AWS Compose `redis-server` has no `requirepass`/ACL. | **OPEN (Backlog)** |
+| SEC-03 | Medium | Container Hardening | Platform Dockerfiles omit non-root `USER`; compose services omit `read_only`/`cap_drop`/`no-new-privileges`; `node:24-alpine` unpinned by digest. | **OPEN (Backlog)** |
+| SEC-04 | Medium | SSRF / Transport | `email.ts` `VERIFICATION_MAIL_ENDPOINT` lacked HTTPS/loopback check. | **FIXED** (mirrors `deployment-notifications.js` + blocks `169.254.*` & `metadata.google.internal`) |
+| SEC-05 | Medium | Git Protocol | `git-repository.js` commit-fetch path inherits `GIT_ALLOW_PROTOCOL`. | **OPEN / DOCUMENTED** (kept flexible for local `file://` test fixture; prod `validateRepoUrl` enforces `https://github.com`) |
+| SEC-06 | Medium | Browser Headers / CSP | Missing HTTP security headers in `next.config.ts` and `Caddyfile`. | **PARTIALLY FIXED** (`nosniff`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`, HSTS `includeSubDomains` added; strict CSP nonce policy remains backlog) |
+| SEC-07 | Medium | Input Validation | `PATCH /api/projects/[id]/env/[envId]` lacked JSON catch, type, and length caps. | **FIXED** + `11/11` regression tests |
+| SEC-08 | Medium | Historical Git Exposure | `cloudscale_backup.sql` & `test_env.json` exist in past Git commits (`5187c83`, `bba0a5c`), removed from HEAD in `a3f1a13`. | **EXTERNAL ACTION** (rotate historically stored creds; coordinate `git filter-repo` if repo is shared/public; history NOT rewritten) |
+| SEC-09 | Medium | Secret Hygiene | Static scrypt salt `'cloudscale-salt-v1'`, unvalidated key length, active `NEXTAUTH_SECRET` coupling in Copilot approval tokens. | **OPEN (Cutover Prerequisite)** |
+| SEC-10 | Medium | Documentation Honesty | `docs/SECURITY.md` & `SECURITY.md` held stale NextAuth/history/audit claims. | **FIXED** |
+| SEC-11 | Low | Clerk Identity Sync | `user.updated` skipped verified primary email sync, wiped omitted `image_url`, used `Date.now()` fallback. | **FIXED** + `clerk-identity.test.ts` (`8/8`); `"synthetic-fixture-v1"` env gate & `ClerkWebhookDelivery` TTL remain backlog |
+| SEC-12 | Low | Legacy Rollback Hygiene | Minor legacy Auth.js enumeration/disabled-user checks (unreachable in default Clerk mode). | **DEFERRED** (remove with legacy Auth.js after cutover approval) |
+| SEC-13 | Low | Input Validation / Limits | `POST /api/projects` lacked `branch` validation; `GET /api/activity` lacked `action` enum check; missing per-user API/SSE rate limits. | **PARTIALLY FIXED** (`branch` + `action` + `offset <= 10000` fixed; broader API/SSE rate limits backlog) |
+| SEC-14 | Low | Redaction Coverage | `observability.cjs` omitted JWT/`re_`/`xox*`; `GET /api/projects/[id]` returned raw `d.logs`; `redact.ts` omitted explicit Clerk env keys. | **FIXED** + expanded `redact.test.ts` |
+| SEC-15 | Low | Dead External AI Code | Unused `getModelConfig`/`inferWithModel` + `groq-sdk` + `axios` in `apps/worker`. | **FIXED** (`-117` net lines in `package-lock.json`) |
+| SEC-16 | Low | Proxy Caps / Headers | `/deployments/[id]` lacked body cap, timeout, `proxy-authorization`/`x-clerk-*` stripping, `observeRoute`. | **FIXED** (10 MiB cap, 30s timeout, extra header strip, `observeRoute`; 403/404 unification left as-is to preserve `logs/route.test.ts` contract) |
+| SEC-17 | Low | Ops Hygiene | Unguarded `liveHref` scheme; missing Clerk vars in `cloudscale.env.example`; `clerkWebhookConfigured` boolean exposed publicly. | **PARTIALLY FIXED** (`liveHref` + `cloudscale.env.example` fixed; boolean exposure noted as Low) |
+| SEC-18 | Low | Build Context | Case-sensitive `.env` exclusion in `worker.js`. | **FIXED** |
+| SEC-19–22 | Already Verified | Core Controls | Clerk fail-closed/tombstones/Svix; web decoupling + isolated builder mTLS; AI local-only + SQL-first pgvector; SHA-pinned CI + `enable_icc: "false"` assertion. | **VERIFIED** (`check-compose.sh` updated to assert `enable_icc: "false"`) |
+| SEC-23–24 | External | Live Credentials | Clerk production instance settings & GitHub App key rotation/least-privilege. | **EXTERNAL** |
+
+## Clerk-Native Live Verification (`clerk-e2e.cjs` v3)
+
+- **Cross-tenant isolation:** **21/21 assertions PASS** across 2 distinct Clerk test identities (`projects`, `deploy`, `env`, `github`, `deployments/*`, `logs`, `monitoring`, `copilot`, `copilot/actions`, `activity` — zero cross-tenant data leakage).
+- **Svix webhook verification:** **6/6 cases PASS** (bad signature `400`, `user.updated` processed, duplicate `svix-id` `200 duplicate`, stale `updated_at` `200 stale`, `banned: true` denies API `401` + renders recovery screen without redirect loop, `user.deleted` preserves projects).
+- **Anti-takeover collision guard:** Verified live — unmapped legacy user with matching verified email blocks access (`account_claim_required`, API `401`, legacy row unlinked).
+- **All legacy `/api/auth/*` endpoints:** Confirmed live returning **`410 Gone`** in Clerk mode (`GET /api/auth/verify-email` `410`, `POST` routes `410`, `/api/auth/signin` `410`, `/api/webhooks/clerk` `503` fail-closed when signing secret unset).
+
+## Sanitized Historical Git Exposure Summary
+
+Source: `D:\CloudScale-workspace\test-artifacts\final-local-completion\historical-file-classification.json`, `historical-file-structure.json`, and `git log --stat` metadata (zero raw contents read or printed).
+
+- **HEAD tracking check (`git ls-files`):** Only `.env.example` matches sensitive filename patterns. Neither `cloudscale_backup.sql`, `test_env.json`, nor any `.env*` secret file is tracked in HEAD.
+- **History timeline:** `5187c83` (2026-08-12) added `cloudscale_backup.sql` (17,090 B); `bba0a5c` (2026-08-23) added `test_env.json` (128 B); `a3f1a13` (2026-12-30) untracked both from HEAD.
+- **Sanitized classification:**
+  - `Email`: SQL `0`, JSON `0`
+  - `PasswordHash`: SQL `0`, JSON `0`
+  - `PrivateKey`: SQL `0`, JSON `0`
+  - `CredentialField`: SQL `0`, JSON `1` (`test_env.json` keys `["key","value"]`, nonempty value)
+  - `DataCopy`: SQL `4`, JSON `0` (`Deployment`: 1, `EnvironmentVariable`: 1, `Project`: 1, `_prisma_migrations`: 3)
+- **Action required:** Rotate any credential historically contained in `test_env.json` or early DB backups; decide separately whether to rewrite Git history (`git filter-repo`).
+
+## Route-by-Route Authorization Summary
+
+All 40 API route files under `apps/web/src/app/api/**` plus `/deployments/[id]` and `/internal/metrics` were audited:
+- Every protected data-plane route checks `auth()` (fail-closed Clerk identity resolution) AND enforces tenant ownership (`userId` filter or `project.userId === userId`).
+- Mutating browser requests pass through `proxy.ts` `allowsRequestOrigin(req)` (plus explicit `sameOrigin` on Copilot endpoints).
+- External webhooks (`/api/github/webhook`, `/api/webhooks/clerk`) verify HMAC/Svix signatures with 1 MiB body caps (Caddy).
+- `/internal/metrics` requires timing-safe Bearer token (`>= 32` chars) and returns `404` when disabled or unauthorized.

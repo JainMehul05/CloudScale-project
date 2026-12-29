@@ -7,6 +7,12 @@ type ClerkUserWebhookData = {
   first_name?: string | null;
   last_name?: string | null;
   image_url?: string | null;
+  primary_email_address_id?: string | null;
+  email_addresses?: Array<{
+    id?: string;
+    email_address?: string;
+    verification?: { status?: string } | null;
+  }>;
   banned?: boolean;
   locked?: boolean;
   created_at?: number;
@@ -280,7 +286,7 @@ function extractEventTimestamp(event: WebhookEvent): bigint {
         ? data.created_at
         : typeof event.timestamp === "number"
           ? event.timestamp
-          : Date.now();
+          : 0;
   return BigInt(Math.max(0, Math.trunc(raw)));
 }
 
@@ -358,17 +364,42 @@ export async function processClerkWebhookEvent(
 
       const mapped = await tx.user.findUnique({
         where: { clerkUserId },
-        select: { id: true, identityDisabledAt: true },
+        select: { id: true, email: true, identityDisabledAt: true },
       });
       if (mapped) {
         const displayName = buildDisplayName(payload.first_name, payload.last_name);
-        const image = payload.image_url || null;
+        const hasImageField = Object.prototype.hasOwnProperty.call(payload, "image_url");
+        const image = hasImageField ? (payload.image_url || null) : undefined;
         const shouldClearDisabled = !isProviderDisabled && Boolean(existingState?.providerDisabledAt);
+
+        let syncedEmail: string | undefined;
+        if (payload.primary_email_address_id && Array.isArray(payload.email_addresses)) {
+          const primary = payload.email_addresses.find((entry) => entry.id === payload.primary_email_address_id);
+          if (primary?.verification?.status === "verified" && typeof primary.email_address === "string") {
+            const normalized = primary.email_address.trim().toLowerCase();
+            if (normalized && normalized !== mapped.email) {
+              const conflict = await tx.user.findUnique({ where: { email: normalized }, select: { id: true } });
+              if (!conflict) {
+                syncedEmail = normalized;
+              } else if (conflict.id !== mapped.id) {
+                await tx.auditLog.create({
+                  data: {
+                    userId: mapped.id,
+                    action: AuditAction.CLERK_IDENTITY_CONFLICT,
+                    metadata: { deliveryId, reason: "email_update_collision" },
+                  },
+                });
+              }
+            }
+          }
+        }
+
         await tx.user.update({
           where: { id: mapped.id },
           data: {
             ...(displayName !== null ? { name: displayName } : {}),
-            image,
+            ...(syncedEmail !== undefined ? { email: syncedEmail, emailVerified: now } : {}),
+            ...(image !== undefined ? { image } : {}),
             ...(isProviderDisabled ? { identityDisabledAt: now } : {}),
             ...(shouldClearDisabled ? { identityDisabledAt: null } : {}),
           },

@@ -84,15 +84,21 @@ async function handlePOST(request: Request) {
     const name = typeof body?.name === "string" ? body.name.trim() : "";
     const githubRepo = typeof body?.githubRepo === "string" ? body.githubRepo.trim() : "";
     const branch = typeof body?.branch === "string" ? body.branch.trim() : "main";
+    const resolvedBranch = branch || "main";
+    const validBranch =
+      resolvedBranch.length <= 240 &&
+      /^[a-z\d_][a-z\d_./-]*$/i.test(resolvedBranch) &&
+      !resolvedBranch.includes("..") &&
+      resolvedBranch.split("/").every((part: string) => Boolean(part) && !part.startsWith(".") && !part.endsWith(".") && !part.endsWith(".lock"));
 
-    if (!/^[A-Za-z0-9_-]{1,80}$/.test(name) || !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(githubRepo)) {
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(name) || !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(githubRepo) || !validBranch) {
       return NextResponse.json(
-        { error: "Enter a valid project name and HTTPS GitHub repository URL." },
+        { error: "Enter a valid project name, branch, and HTTPS GitHub repository URL." },
         { status: 400 }
       );
     }
 
-    const project = await operation("database.project_create", () => createQueuedProject({ name, githubRepo, branch: branch || "main", userId }));
+    const project = await operation("database.project_create", () => createQueuedProject({ name, githubRepo, branch: resolvedBranch, userId }));
     const [deployment] = project.deployments;
 
     await enqueueDeployment({

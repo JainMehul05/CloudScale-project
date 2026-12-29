@@ -105,10 +105,10 @@ export function ActivityFeed({ limit = 10, showHeader = true }: ActivityFeedProp
         <div className="animate-pulse space-y-3">
           {[1, 2, 3].map((i) => (
             <div key={i} className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-white/5" />
+              <div className="w-8 h-8 rounded-full bg-secondary" />
               <div className="flex-1 space-y-1">
-                <div className="h-4 w-1/4 bg-white/5 rounded" />
-                <div className="h-3 w-1/2 bg-white/5 rounded" />
+                <div className="h-4 w-1/4 bg-secondary rounded" />
+                <div className="h-3 w-1/2 bg-secondary rounded" />
               </div>
             </div>
           ))}
@@ -120,9 +120,9 @@ export function ActivityFeed({ limit = 10, showHeader = true }: ActivityFeedProp
   if (activities.length === 0) {
     return (
       <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "p-8 text-center")}>
-        <Activity className="w-12 h-12 text-zinc-600 mx-auto mb-3" />
-        <p className="text-sm text-zinc-500">No activity yet</p>
-        <p className="text-xs text-zinc-600 mt-1">Your recent actions will appear here</p>
+        <Activity className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
+        <p className="text-sm text-foreground">No activity yet</p>
+        <p className="text-xs text-muted-foreground mt-1">Your recent actions will appear here</p>
       </div>
     );
   }
@@ -130,42 +130,37 @@ export function ActivityFeed({ limit = 10, showHeader = true }: ActivityFeedProp
   return (
     <div className={cn(componentStyles.card.base, componentStyles.card.elevated, "overflow-hidden")}>
       {showHeader && (
-        <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
-          <h3 className="font-semibold text-white">Recent Activity</h3>
+        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+          <h3 className="font-semibold text-foreground">Recent Activity</h3>
         </div>
       )}
-      <div className="divide-y divide-white/5">
+      <div className="divide-y divide-border">
         {activities.map((activity, index) => (
           <motion.div
             key={activity.id}
             initial={{ x: -20 }}
             animate={{ x: 0 }}
             transition={{ duration: 0.3, delay: index * 0.05 }}
-            className="p-4 flex items-start gap-3 hover:bg-white/[0.02] transition-colors"
+            className="p-4 flex items-start gap-3 hover:bg-secondary/60 transition-colors"
           >
-            <div
-              className={cn(
-                "w-8 h-8 rounded-lg flex items-center justify-center shrink-0",
-                `bg-[${getColor(activity.action)}]/15 border border-[${getColor(activity.action)}]/30`
-              )}
-            >
+            <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border border-border bg-secondary">
               {(() => {
                 const IconComponent = getIcon(activity.action);
                 return <IconComponent className={cn("w-4 h-4", getColor(activity.action))} />;
               })()}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-white">
+              <p className="text-sm font-medium text-foreground">
                 {getActivityActionLabel(activity.action as ActivityAction)}
               </p>
               {(() => {
                 const meta = activity.metadata;
                 if (meta && typeof meta === "object" && meta !== null && "name" in meta) {
-                  return <p className="text-xs text-zinc-400 mt-0.5 font-mono">{String((meta as Record<string, unknown>).name)}</p>;
+                  return <p className="text-xs text-muted-foreground mt-0.5 font-mono">{String((meta as Record<string, unknown>).name)}</p>;
                 }
                 return null;
               })()}
-              <p className="text-xs text-zinc-500 mt-1">
+              <p className="text-xs text-muted-foreground mt-1">
                 {formatDistanceToNow(new Date(activity.createdAt), { addSuffix: true })}
               </p>
             </div>
@@ -173,13 +168,13 @@ export function ActivityFeed({ limit = 10, showHeader = true }: ActivityFeedProp
         ))}
       </div>
       {hasMore && (
-        <div className="p-4 border-t border-white/10">
+        <div className="p-4 border-t border-border">
           <button
             onClick={loadMore}
             disabled={isLoading}
             className={cn(
               "w-full flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium",
-              "text-zinc-400 hover:text-white hover:bg-white/5 transition-colors",
+              "text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors",
               "disabled:opacity-50 disabled:cursor-not-allowed"
             )}
           >

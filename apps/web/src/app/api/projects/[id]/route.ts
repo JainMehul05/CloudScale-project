@@ -1,4 +1,4 @@
-import { observeRoute } from "@/lib/telemetry";
+import { observeRoute, redactText } from "@/lib/telemetry";
 import { ActivityAction, createActivityLog } from "@/lib/activity";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-session";
@@ -31,15 +31,6 @@ async function handleGET(
         deployments: {
           orderBy: { createdAt: "desc" },
           take: 10,
-        },
-        envVars: {
-          select: {
-            id: true,
-            key: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-          orderBy: { key: "asc" },
         },
       },
     });
@@ -87,7 +78,7 @@ async function handleGET(
         containerName: d.containerName,
         containerPort: d.containerPort,
         imageName: d.imageName,
-        logs: d.logs,
+        logs: d.logs ? redactText(d.logs) : d.logs,
       })),
     });
   } catch (error: unknown) {

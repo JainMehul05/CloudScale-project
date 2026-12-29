@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   manifest: "/site.webmanifest",
 };
 
-const PREFS_INIT_SCRIPT = `(function(){try{var r=localStorage.getItem("cloudscale.ui-preferences.v1");if(!r)return;var p=JSON.parse(r);var d=document.documentElement;if(p.theme==="light"||p.theme==="dark"||p.theme==="system")d.dataset.workspaceTheme=p.theme;if(typeof p.compactMode==="boolean")d.dataset.workspaceCompact=String(p.compactMode);}catch(e){}})();`;
+const PREFS_INIT_SCRIPT = `(function(){try{var r=localStorage.getItem("cloudscale.ui-preferences.v1");var d=document.documentElement;var t="system";if(r){var p=JSON.parse(r);if(p.theme==="light"||p.theme==="dark"||p.theme==="system")t=p.theme;if(typeof p.compactMode==="boolean")d.dataset.workspaceCompact=String(p.compactMode);}var eff=t==="system"?(window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):t;d.dataset.workspaceTheme=eff;d.dataset.workspaceThemePreference=t;}catch(e){}})();`;
 
 export default function RootLayout({
   children,

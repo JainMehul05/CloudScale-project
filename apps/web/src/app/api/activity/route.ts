@@ -15,10 +15,17 @@ async function handleGET(request: NextRequest) {
     const rawLimit = Number.parseInt(searchParams.get("limit") || "20", 10);
     const rawOffset = Number.parseInt(searchParams.get("offset") || "0", 10);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 20;
-    const offset = Number.isFinite(rawOffset) ? Math.max(rawOffset, 0) : 0;
-    const action = searchParams.get("action") as ActivityAction | null;
+    const offset = Number.isFinite(rawOffset) ? Math.min(Math.max(rawOffset, 0), 10000) : 0;
+    const rawAction = searchParams.get("action");
+    let action: ActivityAction | undefined;
+    if (rawAction) {
+      if (!Object.values(ActivityAction).includes(rawAction as ActivityAction)) {
+        return NextResponse.json({ error: "Invalid activity action filter" }, { status: 400 });
+      }
+      action = rawAction as ActivityAction;
+    }
 
-    const logs = await getActivityLogs(userId, { limit, offset, action: action || undefined });
+    const logs = await getActivityLogs(userId, { limit, offset, action });
 
     return NextResponse.json({ logs });
   } catch (error: unknown) {

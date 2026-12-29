@@ -44,6 +44,7 @@ for (const name of ["web", "worker"]) {
   assert.ok(!services[name].environment.DATABASE_URL.includes("cloudscale123"));
 }
 assert.equal(networks.workloads.name, "cloudscale-policy-workloads");
+assert.equal(networks.workloads.driver_opts?.["com.docker.network.bridge.enable_icc"], "false");
 assert.equal(services.web.image, "cloudscale-policy-web:policy-fixture");
 assert.equal(services.worker.image, "cloudscale-policy-worker:policy-fixture");
 assert.equal(services.migrate.image, services.worker.image);

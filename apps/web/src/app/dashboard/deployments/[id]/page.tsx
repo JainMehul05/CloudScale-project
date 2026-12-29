@@ -138,7 +138,8 @@ function DeploymentScreen({ id }: { id: string }) {
   const revision = deployment.commitSha || deployment.gitRef?.replace(/^refs\/heads\//, "") || deployment.project?.branch;
   const duration = showDuration(deployment);
   const evidence = failed ? inferFailedStage(logs) : null;
-  const liveHref = deployment.liveUrl && (deployment.commitSha ? `/deployments/${id}` : deployment.liveUrl);
+  const rawLiveUrl = deployment.liveUrl && /^https?:\/\//i.test(deployment.liveUrl) ? deployment.liveUrl : null;
+  const liveHref = rawLiveUrl && (deployment.commitSha ? `/deployments/${id}` : rawLiveUrl);
   const detail = [
     ["Container", deployment.containerName], ["Image", deployment.imageName],
     ["Port", deployment.containerPort?.toString()], ["Container ID", deployment.containerId],

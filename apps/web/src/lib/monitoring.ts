@@ -32,19 +32,20 @@ export function parseFilters(params: URLSearchParams) {
 export async function monitoringOverview(userId: string, range: MonitoringWindow, now = new Date()) {
   const start = new Date(now.getTime() - windows[range] * 60_000);
   const project = { userId };
-  const [counts, samples] = await Promise.all([
-    prisma.deployment.groupBy({ where: { project }, by: ["status"], _count: { _all: true } }),
+  const [counts, retiredRunning, samples] = await Promise.all([
+    prisma.deployment.groupBy({ where: { project, retirementReason: null }, by: ["status"], _count: { _all: true } }),
+    prisma.deployment.count({ where: { project, retirementReason: { not: null } } }),
     prisma.deployment.findMany({
       where: { project, createdAt: { gte: start } }, take: 501,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: {
         id: true, status: true, startedAt: true, completedAt: true, failedAt: true, createdAt: true,
-        environment: true, project: { select: { name: true } },
+        environment: true, retirementReason: true, project: { select: { name: true } },
       },
     }),
   ]);
   const results = samples.slice(0, 500);
-  const running = results.filter(row => row.status === "RUNNING").slice(0, 6);
+  const running = results.filter(row => row.status === "RUNNING" && !row.retirementReason).slice(0, 6);
   const resources = (await Promise.all(running.map(async row => ({
     id: row.id, projectName: row.project.name, samples: await workloadSamples(row.id),
   })))).filter(row => row.samples.length);
@@ -57,7 +58,7 @@ export async function monitoringOverview(userId: string, range: MonitoringWindow
   for (const deployment of results) {
     const index = Math.max(0, Math.min(bucketCount - 1, Math.floor((deployment.createdAt.getTime() - start.getTime()) / bucketSize)));
     if (deployment.failedAt || deployment.status === "FAILED") timeline[index].failed++;
-    else if (deployment.completedAt) timeline[index].succeeded++;
+    else if (deployment.status === "RUNNING" || (deployment.status === "STOPPED" && deployment.completedAt)) timeline[index].succeeded++;
     else timeline[index].other++;
     const finished = deployment.failedAt ?? deployment.completedAt;
     if (deployment.startedAt && finished && finished >= deployment.startedAt) {
@@ -65,9 +66,11 @@ export async function monitoringOverview(userId: string, range: MonitoringWindow
     }
   }
   durations.sort((a, b) => a - b);
+  const statusCounts = Object.fromEntries(counts.map((group) => [group.status, group._count._all])) as Record<string, number>;
+  if (retiredRunning > 0) statusCounts.STOPPED = (statusCounts.STOPPED ?? 0) + retiredRunning;
   return {
     generatedAt: now.toISOString(),
-    counts: Object.fromEntries(counts.map((group) => [group.status, group._count._all])) as Record<string, number>,
+    counts: statusCounts,
     timeline,
     durationP95: durations.length ? durations[Math.ceil(durations.length * 0.95) - 1] : null,
     truncated: samples.length > results.length,

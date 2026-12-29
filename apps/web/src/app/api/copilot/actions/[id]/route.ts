@@ -1,3 +1,4 @@
+import { observeRoute } from "@/lib/telemetry";
 import { actionStatus, decideAction } from "@/lib/copilot/actions";
 import { actionBody, actionRequest } from "@/lib/copilot/actions-http";
 import { ActionError, isResourceId } from "@/lib/copilot/actions-policy";
@@ -8,11 +9,11 @@ async function readId(context: Context) {
   if (!isResourceId(id)) throw new ActionError(404, "Resource unavailable.");
   return id;
 }
-export async function GET(request: Request, context: Context) {
+export const GET = observeRoute("/api/copilot/actions/:id", "GET", async (request: Request, context: Context) => {
   return actionRequest(request, "read", async userId => actionStatus(userId, await readId(context)));
-}
+});
 
-export async function POST(request: Request, context: Context) {
+export const POST = observeRoute("/api/copilot/actions/:id", "POST", async (request: Request, context: Context) => {
   return actionRequest(request, "decide", async userId => {
     const id = await readId(context);
     const { decision, confirmationToken } = await actionBody(request, ["decision", "confirmationToken"]);
@@ -21,4 +22,4 @@ export async function POST(request: Request, context: Context) {
     }
     return decideAction(userId, id, decision, confirmationToken);
   });
-}
+});

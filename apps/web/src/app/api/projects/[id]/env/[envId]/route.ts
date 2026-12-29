@@ -47,10 +47,21 @@ async function handlePATCH(
       );
     }
 
-    const body = await request.json();
-    const { key, value } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const { key, value } = body as { key?: unknown; value?: unknown };
 
-    if (key) {
+    const updateData: { key?: string; valueEncrypted?: string } = {};
+
+    if (key !== undefined) {
+      if (typeof key !== "string" || !key || key.length > 100) {
+        return NextResponse.json(
+          { error: "Key must be a non-empty string up to 100 characters" },
+          { status: 400 }
+        );
+      }
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
         return NextResponse.json(
           {
@@ -78,16 +89,17 @@ async function handlePATCH(
             { status: 409 }
           );
         }
+        updateData.key = key;
       }
     }
 
-    const updateData: { key?: string; valueEncrypted?: string } = {};
-
-    if (key && key !== envVar.key) {
-      updateData.key = key;
-    }
-
-    if (value) {
+    if (value !== undefined) {
+      if (typeof value !== "string" || !value || value.length > 5000) {
+        return NextResponse.json(
+          { error: "Value must be a non-empty string up to 5000 characters" },
+          { status: 400 }
+        );
+      }
       const encrypted = await encrypt(value);
       updateData.valueEncrypted = serializeEncrypted(encrypted);
     }
@@ -105,6 +117,7 @@ async function handlePATCH(
       select: {
         id: true,
         key: true,
+        environment: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -112,6 +125,13 @@ async function handlePATCH(
 
     return NextResponse.json(updated);
   } catch (error: unknown) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code === "P2002") {
+      return NextResponse.json(
+        { error: "Environment variable with this key already exists" },
+        { status: 409 }
+      );
+    }
     console.error("Error updating environment variable:", error);
     if (error instanceof Error && error.message.includes("ENV_ENCRYPTION_KEY")) {
       return NextResponse.json(

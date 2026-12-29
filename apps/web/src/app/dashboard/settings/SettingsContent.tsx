@@ -112,7 +112,20 @@ export default function SettingsContent({ managedIdentity }: { managedIdentity: 
     if (!prefsLoaded) return;
     savePreferences({ theme, compactMode });
     document.documentElement.dataset.workspaceCompact = String(compactMode);
-    document.documentElement.dataset.workspaceTheme = theme;
+    document.documentElement.dataset.workspaceThemePreference = theme;
+    const apply = () => {
+      const effective =
+        theme === "system"
+          ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
+          : theme;
+      document.documentElement.dataset.workspaceTheme = effective;
+    };
+    apply();
+    if (theme === "system") {
+      const mq = window.matchMedia("(prefers-color-scheme: light)");
+      mq.addEventListener("change", apply);
+      return () => mq.removeEventListener("change", apply);
+    }
   }, [prefsLoaded, theme, compactMode]);
 
   useEffect(() => {
