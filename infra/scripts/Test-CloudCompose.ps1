@@ -27,6 +27,7 @@ services:
   worker:
     environment:
       CLOUDSCALE_EXECUTION_MODE: trusted-local
+      DOCKER_HOST: unix:///var/run/docker.sock
     volumes: !override
       - /var/run/docker.sock:/var/run/docker.sock
   proxy:

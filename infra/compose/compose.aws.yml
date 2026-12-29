@@ -57,7 +57,8 @@ services:
       CLOUDSCALE_EXECUTION_MODE: "isolated"
       CLOUDSCALE_BUILDER_HOST: "${CLOUDSCALE_BUILDER_HOST:-}"
       CLOUDSCALE_BUILDER_CERT_PATH: "/run/cloudscale-builder-tls"
-    volumes:
+      DOCKER_HOST: !reset null
+    volumes: !override
       - type: bind
         source: "${CLOUDSCALE_BUILDER_TLS_DIR:-./infra/compose/builder-tls}"
         target: /run/cloudscale-builder-tls
