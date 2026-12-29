@@ -564,7 +564,7 @@ export default function SettingsContent({ managedIdentity }: { managedIdentity: 
                         whileTap={{ scale: 0.98 }}
                         onClick={() => setTheme(option.value)}
                         className={cn(
-                          "p-6 rounded-md border transition-all text-left",
+                          "p-6 rounded-md border transition-[border-color,background-color,transform] duration-200 text-left",
                           theme === option.value
                             ? "border-[#e5cfaa] bg-[#e5cfaa]/10"
                             : "border-[#3d3935] hover:border-[#6e6456] hover:bg-[#23211e]"

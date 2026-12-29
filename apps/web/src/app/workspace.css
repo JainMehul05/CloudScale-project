@@ -324,6 +324,18 @@ html[data-workspace-theme="light"] .workspace-shell .workspace-account-popover b
   color: #9e2d22;
 }
 
+html[data-workspace-theme="light"] .workspace-shell .atlas-stage-map button:hover,
+html[data-workspace-theme="light"] .workspace-shell .atlas-stage-map button[aria-pressed="true"] {
+  background: #eae4d6;
+  color: #1c1a16;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .atlas-ui-action {
+  background: #e5decb;
+  border-color: #9e8a63;
+  color: #1c1a16;
+}
+
 html[data-workspace-theme="light"] .workspace-shell .workspace-overview-metrics > div:hover {
   background: rgba(158, 138, 99, 0.08);
 }

@@ -86,9 +86,9 @@
 .living-index::before { content: ""; position: absolute; z-index: -1; inset: -7px -18px -7px -14px; background: linear-gradient(90deg, #131312ee 0%, #131312d4 65%, transparent 100%); border-radius: 999px; pointer-events: none; }
 .living-index b { color: var(--living-signal); font-weight: 500; }
 .living-stage-jumps { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: 6px; padding-inline-start: 10px; border-inline-start: 1px solid #494239; }
-.living-stage-jumps a { display: inline-grid; place-items: center; min-width: 24px; min-height: 24px; border-radius: 3px; font-size: 10px; color: #9c9489; transition: color .16s, background .16s; }
-.living-stage-jumps a:hover { color: #f4f0e9; background: #2c2721; }
-.living-stage-jumps a[aria-current="step"] { color: #e5cfaa; background: #2c261f; }
+.living-stage-jumps a { display: inline-grid; place-items: center; min-width: 26px; min-height: 26px; border-radius: 5px; border: 1px solid transparent; font-size: 10px; color: #b5aea2; transition: color .16s ease, background-color .16s ease, border-color .16s ease, transform .18s var(--living-ease); }
+.living-stage-jumps a:hover { color: #f4f0e9; background: #2c2721; border-color: rgba(229,207,170,.28); transform: translateY(-1px); }
+.living-stage-jumps a[aria-current="step"] { color: #f8e7c7; background: rgba(44,38,31,.92); border-color: rgba(229,207,170,.5); }
 .living-illustration-label { margin-inline-start: 7px; color: #b5aea4; font-size: 10px; }
 .living-index-line { width: clamp(64px, 9vw, 146px); height: 1px; background: #6b6358; overflow: hidden; }
 .living-index-line i { display: block; width: 100%; height: 100%; transform-origin: left; transform: scaleX(.025); background: var(--living-signal); }
@@ -134,15 +134,16 @@
 .living-product-heading p, .living-close p { max-width: 31ch; font-size: clamp(16px, 1.65vw, 22px); line-height: 1.52; text-wrap: pretty; }
 .living-product-heading p { color: #504b43; }
 .living-showcase-tabs { display: flex; flex-wrap: wrap; gap: 0 30px; border-top: 1px solid #b5aea2; }
-.living-showcase-tabs button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 49px; border-bottom: 2px solid transparent; color: #554d41; font-size: 15px; font-weight: 550; cursor: pointer; transition: color .18s ease; }
+.living-showcase-tabs button { position: relative; display: flex; align-items: center; gap: 8px; min-height: 49px; border-bottom: 2px solid transparent; color: #554d41; font-size: 15px; font-weight: 550; cursor: pointer; transition: color .18s ease, transform .18s var(--living-ease); }
 .living-showcase-tabs button::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: #65523a; transform: scaleX(0); transform-origin: left; transition: transform .22s var(--living-ease); }
-.living-showcase-tabs button:hover { color: #241f18; }
+.living-showcase-tabs button:hover { color: #241f18; transform: translateY(-1px); }
 .living-showcase-tabs button[aria-pressed="true"] { color: #241f18; }
 .living-showcase-tabs button[aria-pressed="true"]::after { transform: scaleX(1); }
 .living-showcase-screen { position: relative; margin: 0; overflow: hidden; border-radius: 10px; border: 1px solid #393632; background: #1a1917; box-shadow: 0 24px 48px -18px rgba(38, 30, 18, 0.36); }
 .living-showcase-screen::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px; z-index: 2; pointer-events: none; background: linear-gradient(90deg, transparent 0%, rgba(235, 207, 158, 0.72) 50%, transparent 100%); }
 .living-showcase-screen picture { display: block; aspect-ratio: 1260 / 740; overflow: hidden; }
-.living-showcase-screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.living-showcase-screen img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .36s var(--living-ease); }
+.living-showcase-screen:hover picture img { transform: scale(1.01); }
 .living-showcase-screen figcaption { color: #cfc6b8; border-top: 1px solid #403b34; padding: 9px 14px; font: 11px/1.4 var(--font-mono); }
 .living-showcase-meta { display: flex; align-items: flex-start; flex-direction: column; justify-content: space-between; gap: 22px; margin-top: 22px; }
 .living-showcase-meta p { color: #474139; font-size: 15px; line-height: 1.55; }

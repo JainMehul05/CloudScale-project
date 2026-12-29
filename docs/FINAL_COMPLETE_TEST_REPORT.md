@@ -83,7 +83,8 @@ Every locally achievable phase (**1, 2, 3, 4, 5, 6A, 7, 8**), live Clerk develop
 - **Live Edge QA (`1440×900`, `1917×932`, `390×844`):**
   - `/` (Hero, Showcase, Footer, Mobile): **0 console/page errors**, **0 horizontal overflow**, `canvasState: "ready"`, **0 axe-core WCAG 2.2 AA violations**.
   - `/auth/clerk/sign-in`: **0 console/page errors**, **0 axe-core WCAG 2.2 AA violations**.
-  - `test-living-public.cjs` (Edge smoke): **1 browser(s), 0 failures** (390×844, 1440×900, scroll/pointer/ambient/navigation/hover, touch/mobile menu, offscreen/background/context-loss/disposal, reduced motion, save-data, no-WebGL, no-JS, tab-scoped opt-in).
+  - `test-living-public.cjs` (Edge full 11 viewports): **1 browser(s), 0 failures** (`320×568`–`1920×1080`, scroll/pointer/ambient/navigation/hover, touch/mobile menu, offscreen/background/context-loss/disposal, reduced motion, save-data, no-WebGL, no-JS, tab-scoped opt-in).
+  - `test-living-public.cjs` (Firefox smoke): **1 browser(s), 0 failures**.
 - **Screenshots:** `D:\CloudScale-workspace\test-artifacts\final-ui-audit\` (`home-hero-polished-1440x900.png`, `home-showcase-polished-1440x900.png`, `home-footer-polished-1440x900.png`, `home-hero-polished-390x844.png`, `clerk-signin-final-1917x932.png`, plus `living-smoke-pass/edge-stage-1440-{2,5,6}.png` and `phase7/monitoring-1440.png`).
 
 ---

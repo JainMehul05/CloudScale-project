@@ -213,7 +213,7 @@ export function DeploymentCard({
     componentStyles.card.base,
     componentStyles.card.hover,
     componentStyles.card.elevated,
-    "overflow-hidden transition-all duration-300",
+    "overflow-hidden transition-[border-color,background-color,transform] duration-200",
     className
   );
 

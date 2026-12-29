@@ -67,6 +67,14 @@
 }
 .copilot-scope-meta span[data-status="FAILED"] { color: var(--copilot-incident); }
 .copilot-scope-meta span[data-status="RUNNING"] { color: #aad6a0; }
+.copilot-scope-meta span[data-status="RUNNING"] i,
+.copilot-progress i {
+  animation: copilot-pulse 1.8s ease-out infinite;
+}
+@keyframes copilot-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
 .copilot-scope-meta i, .copilot-progress i {
   inline-size: .45rem;
   block-size: .45rem;
@@ -117,10 +125,13 @@
   border-radius: .3rem;
   text-align: start;
   font-size: .815rem;
+  transition: background-color .18s ease, border-color .18s ease, color .18s ease, transform .18s cubic-bezier(.22,1,.36,1);
 }
 .copilot-thread-list button:hover, .copilot-thread-list button[aria-current], .copilot-action-option:hover {
   background: var(--surface-raised, #252422);
 }
+.copilot-thread-list button:hover { transform: translateX(2px); }
+.copilot-action-option:hover { transform: translateY(-1px); border-color: color-mix(in srgb, var(--copilot-accent) 45%, var(--copilot-line)); }
 .copilot-thread-list button[aria-current] { box-shadow: inset 2px 0 var(--copilot-accent); color: var(--copilot-accent); }
 .copilot-thread-list button:disabled, .copilot-thread-delete:disabled { cursor: not-allowed; opacity: .55; }
 .copilot-thread-delete { inline-size: max-content; max-inline-size: 100%; min-block-size: 2.75rem; font-size: .8125rem; cursor: pointer; color: var(--copilot-incident); }

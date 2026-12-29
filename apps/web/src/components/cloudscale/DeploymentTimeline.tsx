@@ -140,7 +140,7 @@ export function DeploymentTimeline({
             <div className="flex flex-col items-center">
               <div
                 className={cn(
-                  "relative z-10 transition-all duration-300",
+                  "relative z-10 transition-transform duration-300",
                   step.status === "current" && "scale-110"
                 )}
               >

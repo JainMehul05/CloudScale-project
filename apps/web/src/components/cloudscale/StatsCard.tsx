@@ -120,7 +120,7 @@ function StatCard({ stat, variant: cardVariant = "default" }: StatCardProps) {
         className={cn(
           componentStyles.card.base,
           componentStyles.card.hover,
-          "p-3 flex items-center gap-3 transition-all duration-200"
+          "p-3 flex items-center gap-3 transition-[border-color,background-color,transform] duration-200"
         )}
         role="listitem"
       >
@@ -159,17 +159,17 @@ function StatCard({ stat, variant: cardVariant = "default" }: StatCardProps) {
   if (cardVariant === "detailed") {
     return (
       <motion.div
-        whileHover={{ y: -4, boxShadow: "0 20px 40px -12px rgba(0,0,0,0.5)" }}
-        transition={{ duration: 0.3 }}
+        whileHover={{ y: -3 }}
+        transition={{ duration: 0.22 }}
         className={cn(
           componentStyles.card.base,
           componentStyles.card.hover,
           componentStyles.card.elevated,
-          "p-6 overflow-hidden transition-all duration-300 relative"
+          "p-6 overflow-hidden transition-[border-color,background-color,transform] duration-200 relative"
         )}
         role="listitem"
       >
-        <div className="absolute inset-0 bg-gradient-to-br from-[#ff9d78]/5 via-transparent to-[#ce9778]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-2xl" />
+        <div className="absolute inset-0 bg-gradient-to-br from-[#e5cfaa]/6 via-transparent to-[#c4a875]/4 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none rounded-2xl" />
         <div className="relative flex items-start justify-between gap-4 mb-4">
           <div className="flex items-center gap-3">
             <div
@@ -216,17 +216,17 @@ function StatCard({ stat, variant: cardVariant = "default" }: StatCardProps) {
 
   return (
     <motion.div
-      whileHover={{ y: -4, boxShadow: "0 20px 40px -12px rgba(0,0,0,0.4)" }}
-      transition={{ duration: 0.3 }}
+      whileHover={{ y: -3 }}
+      transition={{ duration: 0.22 }}
       className={cn(
         componentStyles.card.base,
         componentStyles.card.hover,
         componentStyles.card.elevated,
-        "p-5 overflow-hidden transition-all duration-300 relative"
+        "p-5 overflow-hidden transition-[border-color,background-color,transform] duration-200 relative"
       )}
       role="listitem"
     >
-      <div className="absolute inset-0 bg-gradient-to-br from-[#ff9d78]/5 via-transparent to-[#ce9778]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-2xl" />
+      <div className="absolute inset-0 bg-gradient-to-br from-[#e5cfaa]/6 via-transparent to-[#c4a875]/4 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none rounded-2xl" />
       <motion.div
         initial={{ y: 20 }}
         animate={{ y: 0 }}

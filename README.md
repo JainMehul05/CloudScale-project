@@ -218,6 +218,7 @@ See [docs/TESTING.md](docs/TESTING.md) and [docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.
 | [docs/SECURITY.md](docs/SECURITY.md) | Security boundaries, redaction, threat mitigations & advisories |
 | [docs/GENAI-COPILOT.md](docs/GENAI-COPILOT.md) | Ollama, Qwen3, pgvector & human-approval setup |
 | [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) | Terraform Phase 6A/6B design & validation |
+| [docs/CLOUDSCALE_COMPLETE_PROJECT_REPORT.md](docs/CLOUDSCALE_COMPLETE_PROJECT_REPORT.md) | Master project report: architecture, Phases 1–8, security, UI/UX & verification |
 | [docs/FINAL_COMPLETE_TEST_REPORT.md](docs/FINAL_COMPLETE_TEST_REPORT.md) | Complete Phase 1–8 test matrix, bugs fixed & UI/UX report |
 | [docs/CLERK_SETUP.md](docs/CLERK_SETUP.md) | Clerk auth configuration, webhooks & cutover checklist |
 | [docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md](docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md) | Complete Field Station audit & requirement matrix |
