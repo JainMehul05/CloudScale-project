@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUpRight, Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { chapterProgress, chapters, createLivingTimeline, lastChapter, type ProjectedAnchor } from "./living-timeline";
 import type { SceneState } from "./InfrastructureScene";
+import { FieldEnvironment } from "./FieldEnvironment";
 
 const InfrastructureScene = dynamic(() => import("./InfrastructureScene"), { ssr: false });
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
@@ -50,7 +51,6 @@ export function LivingInfrastructure() {
   const tagDetail = useRef<HTMLParagraphElement>(null);
   const viewportSize = useRef({ width: 0, height: 0, compact: false });
   const tagSize = useRef({ left: 0, top: 0, width: 0, height: 0, viewportWidth: 0, viewportHeight: 0 });
-  const light = useRef<HTMLDivElement>(null);
   const changeMotionChoice = useRef<((animate: boolean) => void) | null>(null);
 
   useEffect(() => {
@@ -58,13 +58,11 @@ export function LivingInfrastructure() {
     const viewport = field.current;
     if (!root || !viewport) return;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    const fine = matchMedia("(hover: hover) and (pointer: fine)");
     const compact = matchMedia(compactLayout);
     const connection = (navigator as Navigator & { connection?: EventTarget & { saveData?: boolean } }).connection;
     const articles = Array.from(root.querySelectorAll<HTMLElement>("[data-living-chapter]"));
     let anchors: number[] = [], frame = 0, last = 0, index = 0;
     let near = true, active = false, initialized = false, dirty = true;
-    let x = 0, y = 0, easedX = 0, easedY = 0;
     let chosenAnimation = false;
     try { chosenAnimation = sessionStorage.getItem(motionChoiceKey) === "on"; } catch { /* Storage is optional in embeds. */ }
 
@@ -84,12 +82,6 @@ export function LivingInfrastructure() {
       setMotionChoice(reduced.matches && !connection?.saveData ? (chosenAnimation ? "animated" : "static") : null);
       if (!active) setScene("waiting");
       updateActivity();
-      if (!active || reduced.matches) {
-        resetPointer();
-        easedX = 0;
-        easedY = 0;
-        light.current?.style.removeProperty("transform");
-      }
     }
 
     function updateActivity() {
@@ -140,15 +132,7 @@ export function LivingInfrastructure() {
         root.dataset.progress = progress.toFixed(4);
         if (meter.current) meter.current.style.transform = `scaleX(${0.025 + progress * 0.975})`;
       }
-      const pointerActive = active && !reduced.matches && fine.matches;
-      if (pointerActive) {
-        easedX += (x - easedX) * smoothing;
-        easedY += (y - easedY) * smoothing;
-        if (light.current) {
-          light.current.style.transform = `translate3d(${(easedX * 32).toFixed(1)}px, ${(easedY * 24).toFixed(1)}px, 0)`;
-        }
-      }
-      if (near && (progress !== target || entry !== targetEntry || (pointerActive && Math.abs(x - easedX) + Math.abs(y - easedY) > 0.005))) invalidate();
+      if (near && (progress !== target || entry !== targetEntry)) invalidate();
       else last = 0;
     }
 
@@ -158,15 +142,6 @@ export function LivingInfrastructure() {
 
     function resize() { dirty = true; invalidate(); }
     function scrollChanged() { if (near) invalidate(); }
-
-    function pointer(event: PointerEvent) {
-      if (!active || reduced.matches || !fine.matches || event.pointerType === "touch") return;
-      x = clamp(event.clientX / innerWidth * 2 - 1, -1, 1);
-      y = clamp(event.clientY / innerHeight * 2 - 1, -1, 1);
-      invalidate();
-    }
-
-    function resetPointer() { x = 0; y = 0; invalidate(); }
 
     const nearby = "IntersectionObserver" in window ? new IntersectionObserver(([entry]) => {
       near = entry.isIntersecting;
@@ -180,8 +155,6 @@ export function LivingInfrastructure() {
     window.addEventListener("pageshow", resize);
     window.addEventListener("hashchange", invalidate);
     window.visualViewport?.addEventListener("resize", resize);
-    root.addEventListener("pointermove", pointer, { passive: true });
-    root.addEventListener("pointerleave", resetPointer);
     document.addEventListener("visibilitychange", updatePreferences);
     reduced.addEventListener("change", updatePreferences);
     connection?.addEventListener?.("change", updatePreferences);
@@ -197,8 +170,6 @@ export function LivingInfrastructure() {
       window.removeEventListener("pageshow", resize);
       window.removeEventListener("hashchange", invalidate);
       window.visualViewport?.removeEventListener("resize", resize);
-      root.removeEventListener("pointermove", pointer);
-      root.removeEventListener("pointerleave", resetPointer);
       document.removeEventListener("visibilitychange", updatePreferences);
       reduced.removeEventListener("change", updatePreferences);
       connection?.removeEventListener?.("change", updatePreferences);
@@ -253,7 +224,9 @@ export function LivingInfrastructure() {
     data-mode={interactive ? "interactive" : "static"} data-scene-status={enabled ? scene : preference}
     data-paused={paused} data-chapters="false" aria-label="CloudScale deployment lifecycle">
     <div className="living-sticky">
-      <div className="living-atmosphere" aria-hidden="true"><div className="living-light" ref={light} /><div className="living-grain" /><div className="living-sweep" /></div>
+      <div className="living-atmosphere" aria-hidden="true">
+        <div className="living-light" /><div className="living-grain" /><FieldEnvironment /><div className="living-sweep" />
+      </div>
       <div className="living-field" ref={field} aria-hidden="true">
         {enabled && <InfrastructureScene stage={0} timeline={timeline} className="living-canvas"
           onSceneState={setScene} onProjection={positionAnnotation} />}
@@ -280,10 +253,11 @@ export function LivingInfrastructure() {
       <div className="living-intro living-wrap">
         <Poster index={0} hero />
         <div className="living-intro-content">
-          <h1 id="living-title">From source<br />to service<span>.</span></h1>
-          <p>Build GitHub repositories into Docker workloads. See what every release did, on infrastructure you control.</p>
+          <h1 id="living-title"><span className="premium-title-line"><span>From source</span></span>
+            <span className="premium-title-line"><span>to service<em>.</em></span></span></h1>
+          <p>Deploy GitHub repositories as Docker workloads. Trace every release on infrastructure you control.</p>
           <div className="living-hero-actions">
-            <Link href="/auth/register" className="living-button">Deploy a project <ArrowUpRight size={19} aria-hidden="true" /></Link>
+            <Link href="/auth/register" className="living-button" data-field-hover>Deploy a project <ArrowUpRight size={19} aria-hidden="true" /></Link>
             <a href="#connect" className="living-discover"><ArrowDown size={17} aria-hidden="true" />Follow a release</a>
           </div>
           {motionChoice && <div className="living-motion-choice">

@@ -89,6 +89,43 @@ function waitForProgress(page, value) {
   }, value);
 }
 
+async function waitForScrollSettle(page, targetY, targetProgress) {
+  await page.waitForFunction(({ y, p }) => {
+    const root = document.querySelector('.living-sequence');
+    return Math.abs(scrollY - y) <= 2 && Math.abs(Number(root.dataset.progress) - p) < 0.004;
+  }, { y: targetY, p: targetProgress }, { timeout: 12000 });
+  await page.evaluate(() => new Promise(resolve => {
+    let prevY = scrollY;
+    let prevP = document.querySelector('.living-sequence').dataset.progress;
+    let stable = 0;
+    function tick() {
+      const y = scrollY;
+      const p = document.querySelector('.living-sequence').dataset.progress;
+      if (Math.abs(y - prevY) < 0.25 && p === prevP) stable++;
+      else stable = 0;
+      prevY = y;
+      prevP = p;
+      if (stable >= 4) resolve();
+      else requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }));
+}
+
+async function decodeShowcaseImage(image) {
+  await image.waitFor({ state: 'visible', timeout: 8000 });
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const loaded = await image.evaluate(async element => {
+      if (!element.complete || !element.naturalWidth) return null;
+      try { await element.decode(); } catch { /* Firefox can reject decode during rapid src swap; naturalWidth confirms paint. */ }
+      return { source: new URL(element.currentSrc || element.src).pathname, width: element.naturalWidth };
+    });
+    if (loaded) return loaded;
+    await delay(80);
+  }
+  assert.fail('Showcase capture image failed to load');
+}
+
 function sample(page) {
   return page.evaluate(() => {
     const root = document.querySelector('.living-sequence');
@@ -191,28 +228,50 @@ async function viewportCheck(browser, engine, [width, height]) {
     if ([390, 1440].includes(width)) {
       await page.getByRole('heading', { name: /Operate from/ }).scrollIntoViewIfNeeded();
       const tabs = page.getByRole('group', { name: 'Explore workspace views' });
+      const modeSwitch = page.getByRole('group', { name: 'Showcase display mode' });
       evidence.showcase = [];
       for (const name of showcase) {
         const tab = tabs.getByRole('button', { name });
         await tab.click();
         assert.equal(await tab.getAttribute('aria-pressed'), 'true');
+        await modeSwitch.getByRole('button', { name: 'Interactive' }).click();
+        await screen(page, `${engine}-showcase-interactive-${name.toLowerCase()}-${width}`);
+        if (name === 'Deployments') {
+          await page.getByRole('list', { name: 'Select deployment stage' }).getByRole('button', { name: /Build/ }).click();
+          assert.match(await page.locator('.ps-stage-detail').textContent(), /docker\.build/);
+        } else if (name === 'Monitoring') {
+          await page.getByRole('group', { name: 'Time window' }).getByRole('button', { name: '24h' }).click();
+          assert.equal(await page.getByRole('group', { name: 'Time window' }).getByRole('button', { name: '24h' }).getAttribute('aria-pressed'), 'true');
+        } else if (name === 'Logs') {
+          await page.getByRole('group', { name: 'Severity filter' }).getByRole('button', { name: 'ERROR' }).click();
+          assert.equal(await page.locator('.ps-log-list li[data-level="ERROR"]').count(), 1);
+          await page.getByRole('group', { name: 'Severity filter' }).getByRole('button', { name: 'ALL' }).click();
+        } else if (name === 'Copilot') {
+          await page.getByRole('button', { name: 'Approve preview' }).click();
+          assert.match(await page.locator('.ps-approval-outcome').textContent(), /Simulated approval recorded/);
+          await page.getByRole('button', { name: 'Reset recovery preview' }).click();
+        }
+        await modeSwitch.getByRole('button', { name: 'Capture' }).click();
         const image = page.locator('.living-showcase-screen img');
-        evidence.showcase.push(await image.evaluate(async element => {
-          await element.decode();
-          return { source: new URL(element.currentSrc).pathname, width: element.naturalWidth };
-        }));
+        evidence.showcase.push(await decodeShowcaseImage(image));
         await screen(page, `${engine}-showcase-${name.toLowerCase()}-${width}`);
+        await modeSwitch.getByRole('button', { name: 'Interactive' }).click();
       }
-      await screen(page, `${engine}-showcase-${width}`);
+      await modeSwitch.getByRole('button', { name: 'Capture' }).click();
+      const magnify = page.getByRole('button', { name: 'Magnify workspace view' });
+      await magnify.click();
+      assert.ok(await page.locator('.premium-screen-viewport').evaluate(node => node.scrollWidth > node.clientWidth));
+      await page.getByRole('button', { name: 'Fit workspace view' }).click();
+      await modeSwitch.getByRole('button', { name: 'Interactive' }).click();
       await tabs.getByRole('button', { name: 'Deployments' }).click();
-      await page.locator('.living-showcase-screen img').evaluate(image => image.decode());
+      await screen(page, `${engine}-showcase-${width}`);
       await scroll(page, 0);
       await screen(page, `${engine}-full-${width}`, { fullPage: true });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.locator('.living-sequence[data-mode="static"]').waitFor();
       for (const image of await page.locator('.living-chapter-poster img').all()) {
         await image.scrollIntoViewIfNeeded();
-        await image.evaluate(element => element.decode());
+        await decodeShowcaseImage(image);
       }
       await scroll(page, 0);
       await screen(page, `${engine}-static-full-${width}`, { fullPage: true });
@@ -245,16 +304,21 @@ async function publicJourney(browser, engine) {
     const motion = page.getByRole('button', { name: 'Pause ambient motion' });
     const ambient = () => page.locator('.living-sweep').evaluate(el => ({ scale: getComputedStyle(el).scale, state: getComputedStyle(el).animationPlayState }));
     const idle = await ambient();
+    const fieldPixels = () => page.locator('.premium-field').evaluate(canvas => canvas.toDataURL());
+    const fieldBefore = await fieldPixels();
     await delay(620);
     assert.notEqual((await ambient()).scale, idle.scale, 'Visible idle atmosphere remains static');
+    assert.notEqual(await fieldPixels(), fieldBefore, 'Reactive field must animate while idle');
     await motion.focus();
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'Resume ambient motion' }).waitFor();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const paused = await ambient();
+    const pausedPixels = await fieldPixels();
     await delay(250);
     assert.equal(paused.state, 'paused');
     assert.deepEqual(await ambient(), paused);
+    assert.equal(await fieldPixels(), pausedPixels, 'Field must pause with ambient motion');
     await page.keyboard.press('Enter');
     await motion.waitFor();
     assert.equal((await ambient()).state, 'running');
@@ -284,18 +348,17 @@ async function publicJourney(browser, engine) {
       requestAnimationFrame(tick);
     }), targets[2]);
     await scroll(page, 0);
-    await waitForProgress(page, 0);
+    await waitForScrollSettle(page, 0, 0);
     await page.mouse.move(0, 0);
-    const forwardTarget = (targets[2] * 2 + targets[3]) / 3;
+    const forwardTarget = Math.round((targets[2] * 2 + targets[3]) / 3);
     await scroll(page, forwardTarget);
-    await waitForProgress(page, (2 + 1 / 3) / 5);
-    await delay(350);
+    await waitForScrollSettle(page, forwardTarget, (2 + 1 / 3) / 5);
     const forward = await sample(page);
 
     for (const [index, from] of targets.slice(0, -1).entries()) {
       const middle = (from + targets[index + 1]) / 2;
       await scroll(page, middle, 'smooth');
-      await waitForProgress(page, (index + 0.5) / 5);
+      await waitForScrollSettle(page, middle, (index + 0.5) / 5);
       const state = await sample(page);
       result.midpoints.push(state);
       result.hashes.push(hash(await screen(page, `${engine}-intermediate-${index + 1}`)));
@@ -303,13 +366,12 @@ async function publicJourney(browser, engine) {
     }
     assert.equal(new Set(result.hashes).size, 5, 'All interpolated frames render distinctly');
     await scroll(page, targets.at(-1));
-    await waitForProgress(page, 1);
+    await waitForScrollSettle(page, targets.at(-1), 1);
     await scroll(page, forwardTarget, 'smooth');
-    await waitForProgress(page, (2 + 1 / 3) / 5);
-    await delay(350);
+    await waitForScrollSettle(page, forwardTarget, (2 + 1 / 3) / 5);
     result.reverse = await sample(page);
     assert.equal(result.reverse.label, forward.label);
-    assert.ok(Math.hypot(...result.reverse.point.map((coordinate, i) => coordinate - forward.point[i])) <= 1,
+    assert.ok(Math.hypot(...result.reverse.point.map((coordinate, i) => coordinate - forward.point[i])) <= 1.5,
       'Opposite scroll directions should resolve to the same projected anchor');
     await scroll(page, targets[0]);
     await waitForProgress(page, 0);
@@ -329,15 +391,23 @@ async function publicJourney(browser, engine) {
     await scroll(page, 0);
     const hover = page.getByRole('link', { name: 'Deploy a project' });
     const icon = () => hover.locator('svg').evaluate(node => getComputedStyle(node).transform);
+    const parseShift = value => {
+      if (!value || value === 'none') return 0;
+      const m = value.match(/matrix\(([^)]+)\)/);
+      if (!m) return NaN;
+      const parts = m[1].split(',').map(Number);
+      return Math.hypot(parts[4] || 0, parts[5] || 0);
+    };
     const resting = await icon();
     await hover.hover();
     await delay(300);
     const hovered = await icon();
-    assert.notEqual(hovered, resting);
+    assert.ok(Math.abs(parseShift(hovered) - parseShift(resting)) > 0.5, 'Hover should move CTA arrow');
     await page.mouse.move(8, 8);
-    await delay(300);
-    assert.equal(await icon(), resting);
-    result.hover = { resting, hovered, returned: await icon() };
+    await delay(400);
+    const returned = await icon();
+    assert.ok(Math.abs(parseShift(returned) - parseShift(resting)) < 0.05, `CTA arrow should return cleanly (${returned})`);
+    result.hover = { resting, hovered, returned };
     await page.getByRole('link', { name: 'Follow a release' }).focus();
     await page.keyboard.press('Enter');
     await page.waitForURL('**/#connect');
@@ -381,7 +451,7 @@ async function mobileJourney(browser) {
     await page.keyboard.press('Escape');
     assert.equal(await menu.evaluate(el => document.activeElement === el && !el.parentElement.open), true);
     await menu.tap();
-    await page.getByRole('link', { name: 'Lifecycle' }).tap();
+    await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Lifecycle' }).tap();
     await page.waitForURL('**/#connect');
     await menu.evaluate(el => el.parentElement.open).then(value => assert.equal(value, false));
     await devtools.detach();

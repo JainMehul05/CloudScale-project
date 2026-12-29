@@ -19,7 +19,7 @@ export default function HomePage() {
         <a href={`${repository}#local-setup`}>Self-hosting <ArrowUpRight size={14} aria-hidden="true" /></a>
       </nav>
       <div className="living-nav-actions">
-        <Link href="/auth/signin">Sign in <ArrowUpRight size={14} aria-hidden="true" /></Link>
+        <Link className="premium-nav-entry" href="/auth/signin">Sign in <ArrowUpRight size={14} aria-hidden="true" /></Link>
         <MobileReleaseNav repository={repository} />
       </div>
     </header>
@@ -30,7 +30,7 @@ export default function HomePage() {
         <div className="living-wrap">
           <div className="living-product-heading">
             <h2 id="workspace-heading">Operate from<br />the evidence.</h2>
-            <p>The release record, runtime signals and local investigation stay connected in one workspace.</p>
+            <p>Inspect a release, check its workload and trace an incident from the same workspace.</p>
           </div>
           <ProductShowcase />
         </div>
@@ -39,9 +39,9 @@ export default function HomePage() {
         <div className="living-wrap living-close-content">
           <h2 id="host-heading">Run the release.<br />Own the infrastructure.</h2>
           <div>
-            <p>Self-host CloudScale, connect a GitHub repository, and take a service from its first build to an observed release.</p>
+            <p>Connect GitHub, run services with Docker and review recovery actions before they execute. You control the host and the release.</p>
             <div className="living-close-actions">
-              <Link href="/auth/register" className="living-button">Create an account <ArrowUpRight size={19} aria-hidden="true" /></Link>
+              <Link href="/auth/register" className="living-button" data-field-hover>Create an account <ArrowUpRight size={19} aria-hidden="true" /></Link>
               <a className="living-underlined" href={`${repository}#local-setup`}>Read the setup guide <ArrowUpRight size={15} aria-hidden="true" /></a>
             </div>
           </div>
@@ -50,7 +50,12 @@ export default function HomePage() {
     </main>
     <footer className="living-footer living-wrap">
       <Link href="/" aria-label="CloudScale home"><Wordmark /></Link>
-      <a className="living-underlined" href={repository}>Source on GitHub <ArrowUpRight size={15} aria-hidden="true" /></a>
+      <nav aria-label="Footer">
+        <a className="living-underlined" href="#connect">Lifecycle</a>
+        <a className="living-underlined" href="#capabilities">Workspace</a>
+        <a className="living-underlined" href={`${repository}#local-setup`}>Self-hosting</a>
+        <a className="living-underlined" href={repository}>Source on GitHub <ArrowUpRight size={15} aria-hidden="true" /></a>
+      </nav>
     </footer>
   </div>;
 }
