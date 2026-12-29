@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Wordmark } from "./Wordmark";
+import { AccountAsideField } from "./AccountAsideField";
 import "./account-premium.css";
 
 export function AccountLayout({ title, description, children }: { title: string; description: string; children: ReactNode }) {
@@ -18,13 +19,13 @@ export function AccountLayout({ title, description, children }: { title: string;
           {children}
         </div>
       </main>
-      <aside className="account-aside" aria-hidden="true">
+      <AccountAsideField>
         <div className="account-aside-art" />
         <div className="account-aside-copy">
           <p className="account-aside-title">Your code.<br />Your infrastructure.</p>
           <div className="account-aside-caption"><span>GitHub</span><i/><span>Docker</span><i/><span>Runtime</span></div>
         </div>
-      </aside>
+      </AccountAsideField>
     </div>
   );
 }

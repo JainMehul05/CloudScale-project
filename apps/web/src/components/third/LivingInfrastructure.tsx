@@ -35,6 +35,7 @@ export function LivingInfrastructure() {
   const [scene, setScene] = useState<SceneState>("waiting");
   const [paused, setPaused] = useState(false);
   const [motionChoice, setMotionChoice] = useState<"static" | "animated" | null>(null);
+  const [activeStage, setActiveStage] = useState(0);
   const enabled = preference === "graphics";
   const interactive = enabled && scene === "ready";
   const sequence = useRef<HTMLElement>(null);
@@ -126,6 +127,7 @@ export function LivingInfrastructure() {
         index = nextIndex;
         root.dataset.stage = String(index);
         if (currentNumber.current) currentNumber.current.textContent = chapterNumber(index);
+        setActiveStage(index);
       }
       timeline.write(progress, entry);
       if (previous !== progress) {
@@ -242,7 +244,18 @@ export function LivingInfrastructure() {
           </div>
         </div>
       </div>
-      <div className="living-index" aria-hidden="true"><b ref={currentNumber}>01</b><span className="living-index-line"><i ref={meter} /></span><span>06</span><span className="living-illustration-label">Lifecycle illustration</span></div>
+      <div className="living-index"><b ref={currentNumber} aria-hidden="true">01</b><span className="living-index-line" aria-hidden="true"><i ref={meter} /></span><span aria-hidden="true">06</span>
+        <nav className="living-stage-jumps" aria-label="Jump to lifecycle stage">
+          {chapters.map((chapter, idx) => (
+            <a key={chapter.id} href={`#${chapter.id}`} aria-current={activeStage === idx ? "step" : undefined}
+              title={`${chapterNumber(idx)} ${chapter.name}: ${chapter.marker}`}
+              aria-label={`${chapterNumber(idx)} — ${chapter.name}: ${chapter.marker}`}>
+              {chapterNumber(idx)}
+            </a>
+          ))}
+        </nav>
+        <span className="living-illustration-label" aria-hidden="true">Lifecycle illustration</span>
+      </div>
       {interactive && motionChoice !== "animated" && <button type="button" className="living-ambient-toggle" aria-label={paused ? "Resume ambient motion" : "Pause ambient motion"}
         title={paused ? "Resume ambient motion" : "Pause ambient motion"} onClick={() => setPaused(value => !value)}>
         {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
@@ -260,8 +273,8 @@ export function LivingInfrastructure() {
             <Link href="/auth/register" className="living-button" data-field-hover>Deploy a project <ArrowUpRight size={19} aria-hidden="true" /></Link>
             <a href="#connect" className="living-discover"><ArrowDown size={17} aria-hidden="true" />Follow a release</a>
           </div>
-          {motionChoice && <div className="living-motion-choice">
-            <span>{motionChoice === "static" ? "Reduced motion is on." : "Animation follows your scroll."}</span>
+          {motionChoice && <div className="living-motion-choice" data-state={motionChoice}>
+            <span>{motionChoice === "static" ? "Reduced motion is on in your browser/OS." : "3D scroll animation is active."}</span>
             <button type="button" onClick={() => changeMotionChoice.current?.(motionChoice === "static")}>
               {motionChoice === "static" ? "Enable scroll animation" : "Restore reduced motion"}
             </button>

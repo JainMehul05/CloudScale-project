@@ -3,7 +3,7 @@
 import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { ArrowRight, Check, Circle, Eye, EyeOff } from "lucide-react";
 import { AccountLayout, accountCallback } from "@/components/ui/AccountLayout";
 import { validatePassword, getPasswordStrengthLabel, PASSWORD_REQUIREMENTS } from "@/lib/password";
 
@@ -19,6 +19,14 @@ function RegisterForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const validation = validatePassword(password);
+  const mismatch = confirmation.length > 0 && password !== confirmation;
+  const checks = [
+    { label: `${PASSWORD_REQUIREMENTS.minLength}+ characters`, met: password.length >= PASSWORD_REQUIREMENTS.minLength },
+    { label: "Uppercase letter", met: /[A-Z]/.test(password) },
+    { label: "Lowercase letter", met: /[a-z]/.test(password) },
+    { label: "Number", met: /[0-9]/.test(password) },
+    { label: "Special character", met: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password) },
+  ];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -50,14 +58,23 @@ function RegisterForm() {
             <button type="button" aria-label={shown ? "Hide passwords" : "Show passwords"} onClick={() => setShown(!shown)}>{shown ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}</button>
           </div>
           <div className="account-password-help" id="password-guidance">
-            {password ? <><p>{getPasswordStrengthLabel(validation.score)} password</p>{validation.errors.length > 0 && <ul>{validation.errors.map((message) => <li key={message}>{message}</li>)}</ul>}</>
-              : <p>Use at least {PASSWORD_REQUIREMENTS.minLength} characters with mixed case, a number, and a symbol.</p>}
+            <p>{password ? `${getPasswordStrengthLabel(validation.score)} password` : `Use at least ${PASSWORD_REQUIREMENTS.minLength} characters with mixed case, a number, and a symbol.`}</p>
+            <ul className="account-password-checks" aria-label="Password requirements">
+              {checks.map(({ label, met }) => (
+                <li key={label} data-met={met}>
+                  {met ? <Check size={12} aria-hidden="true" /> : <Circle size={10} aria-hidden="true" />}
+                  <span>{label}</span>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
-        <div className="account-field"><label htmlFor="confirmPassword">Confirm password</label><input id="confirmPassword" name="confirmPassword" type={shown ? "text" : "password"} autoComplete="new-password" required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></div>
+        <div className="account-field"><label htmlFor="confirmPassword">Confirm password</label><input id="confirmPassword" name="confirmPassword" type={shown ? "text" : "password"} autoComplete="new-password" aria-invalid={mismatch || undefined} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+          {mismatch && <p className="account-inline-error" role="status">Passwords do not match.</p>}
+        </div>
         <button type="submit" className="release-button account-submit" disabled={busy}>{busy ? "Creating account…" : "Create account"}<ArrowRight size={18} aria-hidden="true" /></button>
       </form>
-      <div className="account-other"><p>Already have an account? <Link href="/auth/signin">Sign in</Link></p></div>
+      <div className="account-other"><p>Already have an account? <Link href={callbackUrl !== "/dashboard" ? `/auth/signin?callbackUrl=${encodeURIComponent(callbackUrl)}` : "/auth/signin"}>Sign in</Link></p></div>
     </>
   );
 }

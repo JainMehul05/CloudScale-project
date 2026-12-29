@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { DashboardLayout } from "@/components/cloudscale/DashboardLayout";
 import { cn, componentStyles } from "@/lib/design-system";
+import { validatePassword, PASSWORD_REQUIREMENTS } from "@/lib/password";
 
 type Tab = "account" | "security" | "notifications" | "appearance" | "danger";
 
@@ -126,8 +127,9 @@ export default function SettingsPage() {
       showToast("Passwords do not match", "error");
       return;
     }
-    if (newPassword.length < 8) {
-      showToast("Password must be at least 8 characters", "error");
+    const check = validatePassword(newPassword);
+    if (!check.valid) {
+      showToast(check.errors[0] || `Password must be at least ${PASSWORD_REQUIREMENTS.minLength} characters`, "error");
       return;
     }
     try {
@@ -331,18 +333,19 @@ export default function SettingsPage() {
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
                           placeholder="••••••••"
-                          minLength={8}
+                          minLength={PASSWORD_REQUIREMENTS.minLength}
                           className={cn(componentStyles.input.base, "pl-9 pr-12")}
                         />
                         <button
                           type="button"
+                          aria-label={showNewPassword ? "Hide new password" : "Show new password"}
                           onClick={() => setShowNewPassword(!showNewPassword)}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
                         >
                           {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
                       </div>
-                      <p className="text-xs text-zinc-500 mt-1">Must be at least 8 characters</p>
+                      <p className="text-xs text-zinc-400 mt-1">Use at least {PASSWORD_REQUIREMENTS.minLength} characters with mixed case, a number, and a symbol.</p>
                     </div>
                     <div>
                       <label htmlFor="confirmPassword" className="block text-sm font-medium text-zinc-300 mb-1.5">Confirm New Password</label>

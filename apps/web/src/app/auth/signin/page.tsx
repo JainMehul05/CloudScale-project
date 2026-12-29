@@ -60,7 +60,7 @@ function SignInForm() {
         <button type="submit" className="release-button account-submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}<ArrowRight size={18} aria-hidden="true" /></button>
       </form>
       <div className="account-other">
-        <p>New to CloudScale? <Link href="/auth/register">Create an account</Link></p>
+        <p>New to CloudScale? <Link href={callbackUrl !== "/dashboard" ? `/auth/register?callbackUrl=${encodeURIComponent(callbackUrl)}` : "/auth/register"}>Create an account</Link></p>
         <button type="button" className="account-text-button" disabled={sending} onClick={() => {
           if (!email.trim()) { setVerification("Enter your account email above to request a new link."); document.getElementById("email")?.focus(); return; }
           void resend();

@@ -228,3 +228,9 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Prevent Microsoft Edge from rendering a duplicate native reveal icon beside our custom toggle. */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
