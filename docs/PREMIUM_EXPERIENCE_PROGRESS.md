@@ -23,3 +23,10 @@
 - No GitHub push performed (per release gate).
 - No AWS provisioning performed.
 - Residual observations documented in `docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md` (Firefox headless scroll P95 `145.82 ms`, 4 transitive `npm audit --omit=dev` advisories, physical device / Safari not tested).
+
+## Final auth, 3D opt-in, C: space & GitHub repo completion (`5f1107f` → release candidate)
+
+- **3D scroll visibility:** Diagnosed Windows `MinAnimate = 0` (`prefers-reduced-motion: reduce`). Added prominent champagne-bordered `Enable scroll animation` card and clickable `01`–`06` stage-jump rail (WCAG 2.5.3 compliant). Verified `verify-auth-and-3d.cjs` and Edge + Firefox `test-living-public.cjs` (**0 failures, 0 axe violations**).
+- **Auth polish & redirects:** Added `/login`, `/signup`, `/register`, and `/auth/verify` redirects, pointer-reactive `AccountAsideField`, live 5-rule password checklist, mismatch warning, `callbackUrl` preservation, Edge `::-ms-reveal` duplicate-eye fix, and Settings password rule fix (`8` → `12+` matching backend).
+- **C: drive space:** Redirected npm cache to `D:\CloudScale-workspace\npm-cache` and cleaned C:'s old npm cache + leftover temp fixture (`24.58 GB` → `26.39 GB` free on C:).
+- **GitHub repository completion:** Added `docs/screenshots/` (16 optimized captures, 876 KB total), rewritten `README.md`, `docs/ARCHITECTURE.md` (6 Mermaid diagrams), `docs/DEVELOPMENT.md`, `docs/DEPLOYMENT.md`, `docs/TESTING.md`, `docs/SECURITY.md`, `docs/GENAI-COPILOT.md`, `docs/INFRASTRUCTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `LICENSE` (MIT for project-owned code), `.editorconfig`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/`, `.github/dependabot.yml`, and unignored `.env.example`.

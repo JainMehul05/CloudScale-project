@@ -20,3 +20,5 @@ cookies*.txt
 *.tfvars.json
 *.tfbackend
 crash.*.log
+
+!.env.example
