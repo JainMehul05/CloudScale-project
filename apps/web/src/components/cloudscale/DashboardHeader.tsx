@@ -3,7 +3,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { signOut } from "next-auth/react";
-import { Activity, ChevronDown, LogOut, Menu, Search, Settings, User } from "lucide-react";
+import { SignOutButton } from "@clerk/nextjs";
+import { Activity, ChevronDown, LogOut, Menu, Search, Settings, Shield, User } from "lucide-react";
+import { useAuthMode } from "@/components/auth/AuthModeContext";
 
 export interface DashboardHeaderProps {
   title: string;
@@ -15,6 +17,7 @@ export interface DashboardHeaderProps {
 }
 
 export function DashboardHeader({ title, description, className = "", onSearch, onNotifications, onMenuClick }: DashboardHeaderProps) {
+  const { managedIdentity, clerkConfigured } = useAuthMode();
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -49,8 +52,19 @@ export function DashboardHeader({ title, description, className = "", onSearch, 
             <span><User size={16} aria-hidden="true" /></span><b>Account</b><ChevronDown size={14} aria-hidden="true" />
           </button>
           {open && <div id={menuId} className="workspace-account-popover">
+            {managedIdentity && (
+              <Link href="/dashboard/account" onClick={() => setOpen(false)}><Shield size={16} aria-hidden="true" /> Identity &amp; Security</Link>
+            )}
             <Link href="/dashboard/settings" onClick={() => setOpen(false)}><Settings size={16} aria-hidden="true" /> Settings</Link>
-            <button type="button" onClick={() => { setOpen(false); void signOut({ callbackUrl: "/" }); }}><LogOut size={16} aria-hidden="true" /> Sign out</button>
+            {managedIdentity && clerkConfigured ? (
+              <SignOutButton redirectUrl="/">
+                <button type="button" onClick={() => setOpen(false)}><LogOut size={16} aria-hidden="true" /> Sign out</button>
+              </SignOutButton>
+            ) : managedIdentity ? (
+              <Link href="/auth/clerk/sign-in" onClick={() => setOpen(false)}><LogOut size={16} aria-hidden="true" /> Sign in</Link>
+            ) : (
+              <button type="button" onClick={() => { setOpen(false); void signOut({ callbackUrl: "/" }); }}><LogOut size={16} aria-hidden="true" /> Sign out</button>
+            )}
           </div>}
         </div>
         {onMenuClick && <button type="button" className="workspace-icon-button" aria-label="Open menu" onClick={onMenuClick}><Menu size={17} aria-hidden="true" /></button>}

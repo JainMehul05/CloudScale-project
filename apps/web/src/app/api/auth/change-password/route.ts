@@ -1,12 +1,14 @@
+import { isClerkMode, legacyEndpointGoneResponse } from "@/lib/auth-mode";
 import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { validatePassword } from "@/lib/password";
 import { AuditAction, createAuditLog } from "@/lib/audit";
 
 async function handlePOST(request: Request) {
+  if (isClerkMode()) return legacyEndpointGoneResponse();
+  const { auth } = await import("@/lib/auth");
   const session = await auth();
   const id = session?.user?.id;
   if (!id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

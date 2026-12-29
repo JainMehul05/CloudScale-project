@@ -1,7 +1,7 @@
 import { observeRoute, operation } from "@/lib/telemetry";
 import { ActivityAction, createActivityLog } from "@/lib/activity";
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { workloadUrl } from "@/lib/workload-url";
 import { prisma } from "@/lib/prisma";
 import { enqueueDeployment } from "@/lib/deployment-queue";

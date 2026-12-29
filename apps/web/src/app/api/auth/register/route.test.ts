@@ -18,6 +18,7 @@ vi.mock("@/lib/ratelimit", () => ({
 }));
 vi.mock("@/lib/email", () => ({
   generateVerificationToken: vi.fn().mockResolvedValue({ token: "fixture-token" }),
+  isEmailDeliveryConfigured: () => true,
   sendVerificationEmail: mocks.send,
 }));
 vi.mock("@/lib/audit", () => ({
@@ -34,8 +35,17 @@ const request = (email: string, password = "Fixture@2026Secure") =>
 describe("registration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    process.env.CLOUDSCALE_AUTH_PROVIDER = "legacy-authjs";
+    process.env.CLOUDSCALE_ALLOW_LEGACY_AUTH_ROLLBACK = "1";
     mocks.hash.mockResolvedValue("fixture-hash");
     mocks.create.mockResolvedValue({ id: "fixture-user" });
+  });
+
+  it("returns 410 Gone when Clerk is active", async () => {
+    process.env.CLOUDSCALE_AUTH_PROVIDER = "clerk";
+    process.env.CLOUDSCALE_ALLOW_LEGACY_AUTH_ROLLBACK = "0";
+    expect((await POST(request("fixture@example.com"))).status).toBe(410);
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 
   it("normalizes email and writes only the password hash", async () => {

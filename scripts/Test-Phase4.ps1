@@ -88,11 +88,29 @@ $settings = @{
                 DATABASE_URL = $dbUrl; REDIS_HOST = 'redis'; NEXTAUTH_SECRET = $secret
                 NEXTAUTH_URL = 'http://localhost:3000'; ENV_ENCRYPTION_KEY = $encryptionKey
                 VERIFICATION_MAIL_ENDPOINT = 'http://mail:8025/send'; VERIFICATION_MAIL_FROM = 'fixture@example.test'
-                DOCKER_HOST = 'unix:///var/run/docker.sock'; CLOUDSCALE_WORKLOAD_NETWORK = $network
+                CLOUDSCALE_WORKLOAD_NETWORK = $network
+                # Legacy credential/CSRF disposable test suites run under explicit rollback flags only.
+                CLOUDSCALE_AUTH_PROVIDER = 'legacy-authjs'
+                CLOUDSCALE_ALLOW_LEGACY_AUTH_ROLLBACK = '1'
             }
             ports = @(@{ target = 3000; host_ip = '127.0.0.1' })
             networks = @('default', 'workloads')
-            volumes = @($socket, (Bind-File 'phase4-api.cjs' '/fixtures/api.cjs'))
+            volumes = @((Bind-File 'phase4-api.cjs' '/fixtures/api.cjs'))
+        }
+        dockerprobe = @{
+            image = "${run}-worker"
+            command = @('node', '/fixtures/docker-probe.cjs')
+            environment = @{
+                DOCKER_HOST = 'unix:///var/run/docker.sock'
+                CLOUDSCALE_TEST_RUN = $run
+            }
+            networks = @('default')
+            volumes = @($socket, (Bind-File 'phase4-docker-probe.cjs' '/fixtures/docker-probe.cjs'))
+            healthcheck = @{
+                test = @('CMD', 'node', '-e', "fetch('http://127.0.0.1:8026/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))")
+                interval = '2s'
+                retries = 15
+            }
         }
         worker = @{
             image = "${run}-worker"
@@ -100,6 +118,7 @@ $settings = @{
             environment = @{
                 DATABASE_URL = $dbUrl; REDIS_HOST = 'redis'; ENV_ENCRYPTION_KEY = $encryptionKey
                 DOCKER_HOST = 'unix:///var/run/docker.sock'; CLOUDSCALE_WORKLOAD_NETWORK = $network
+                CLOUDSCALE_EXECUTION_MODE = 'trusted-local'
                 CLOUDSCALE_TEST_RUN = $run
             }
             networks = @('default', 'workloads')
@@ -167,6 +186,7 @@ try {
         $worker.environment.GIT_CONFIG_VALUE_1 = 'always'
         $worker.environment.GIT_CONFIG_KEY_2 = 'safe.directory'
         $worker.environment.GIT_CONFIG_VALUE_2 = '/fixtures/repository'
+        $worker.environment.GIT_ALLOW_PROTOCOL = 'https:file'
         if ($runPhase5) {
             $firstSha = (& git -C $fixturePath rev-parse HEAD).Trim()
             $fixtureServer = Join-Path $fixturePath 'server.cjs'
@@ -274,6 +294,7 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
     $stage = 'web and worker startup'
     $startup = [System.Diagnostics.Stopwatch]::StartNew()
     Invoke-CheckedDocker @composeArgs up -d --no-build web worker
+    Invoke-CheckedDocker @composeArgs up -d --no-build --wait --wait-timeout 45 dockerprobe
     if ($runMonitoring) {
         $stage = 'isolated observability stack startup'
         $monitoringServices = @('prometheus', 'alertmanager', 'grafana')

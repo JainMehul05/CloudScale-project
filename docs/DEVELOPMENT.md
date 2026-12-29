@@ -43,7 +43,7 @@ docker compose up -d --build web
 
 ## Dual Prisma Migration Lineages
 
-Both `apps/web/prisma/` and `apps/worker/prisma/` carry matching forward migrations so older databases on either lineage can migrate forward without rewriting history. Use `apps/web/prisma/schema.prisma` for fresh databases. Never run `prisma migrate reset` on a database containing data you want to keep.
+Both `apps/web/prisma/` and `apps/worker/prisma/` carry matching forward migrations so older databases on either lineage can migrate forward without rewriting history. Use `apps/web/prisma/schema.prisma` for fresh databases. If an existing local dev database was originally initialized on the worker lineage (containing `20260815153338_add_health_check_state` / `20260815174001_add_deployment_url`), back it up with `pg_dump` and apply pending migrations using `--schema apps/worker/prisma/schema.prisma`. Never run `prisma migrate reset` on a database containing data you want to keep.
 
 ## Workspace & Frontend Conventions
 

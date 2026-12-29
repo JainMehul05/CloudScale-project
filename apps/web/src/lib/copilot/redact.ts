@@ -11,10 +11,13 @@ const mask = "[redacted]";
 
 export function redact(input: string, knownValues: string[] = []): string {
   const protectedValues = [
-    ...knownValues, process.env.DATABASE_URL, process.env.NEXTAUTH_SECRET,
+    ...knownValues, process.env.DATABASE_URL, process.env.REDIS_PASSWORD, process.env.NEXTAUTH_SECRET,
+    process.env.AUTH_SECRET, process.env.AUTH_OTP_SECRET,
     process.env.ENV_ENCRYPTION_KEY, process.env.GITHUB_APP_PRIVATE_KEY,
     process.env.GITHUB_WEBHOOK_SECRET, process.env.CLOUDSCALE_METRICS_TOKEN,
-    process.env.VERIFICATION_MAIL_API_KEY,
+    process.env.GITHUB_OAUTH_CLIENT_SECRET, process.env.AUTH_GITHUB_SECRET,
+    process.env.GOOGLE_CLIENT_SECRET, process.env.AUTH_GOOGLE_SECRET,
+    process.env.VERIFICATION_MAIL_API_KEY, process.env.RESEND_API_KEY,
   ].filter((v): v is string => Boolean(v));
   // Mask known values before truncating. Otherwise a cut through a secret can leak its prefix.
   if (input.length > 65536) return "[oversized record omitted]";

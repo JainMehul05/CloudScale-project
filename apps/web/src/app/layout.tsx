@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
+import { ClerkProvider } from "@clerk/nextjs";
+import { AuthModeProvider } from "@/components/auth/AuthModeContext";
+import { clerkAppearance } from "@/components/auth/clerk-appearance";
+import { getClerkPublishableKey, isClerkConfigured, isClerkMode } from "@/lib/auth-mode";
 import "./globals.css";
 
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: { default: "CloudScale | From source to service", template: "%s | CloudScale" },
@@ -12,17 +17,43 @@ export const metadata: Metadata = {
   manifest: "/site.webmanifest",
 };
 
+const PREFS_INIT_SCRIPT = `(function(){try{var r=localStorage.getItem("cloudscale.ui-preferences.v1");if(!r)return;var p=JSON.parse(r);var d=document.documentElement;if(p.theme==="light"||p.theme==="dark"||p.theme==="system")d.dataset.workspaceTheme=p.theme;if(typeof p.compactMode==="boolean")d.dataset.workspaceCompact=String(p.compactMode);}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const managedIdentity = isClerkMode();
+  const clerkConfigured = managedIdentity && isClerkConfigured();
+  const publishableKey = clerkConfigured ? getClerkPublishableKey() : null;
+
+  const content = (
+    <AuthModeProvider value={{ managedIdentity, clerkConfigured }}>
+      {children}
+    </AuthModeProvider>
+  );
+
   return (
-    <html lang="en" data-scroll-behavior="smooth">
-      <body
-        className="font-sans antialiased"
-      >
-        {children}
+    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: PREFS_INIT_SCRIPT }} />
+      </head>
+      <body className="font-sans antialiased">
+        {publishableKey ? (
+          <ClerkProvider
+            publishableKey={publishableKey}
+            appearance={clerkAppearance}
+            signInUrl="/auth/clerk/sign-in"
+            signUpUrl="/auth/clerk/sign-up"
+            signInFallbackRedirectUrl="/dashboard"
+            signUpFallbackRedirectUrl="/dashboard"
+          >
+            {content}
+          </ClerkProvider>
+        ) : (
+          content
+        )}
       </body>
     </html>
   );

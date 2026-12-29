@@ -7,7 +7,7 @@ import { POST as decide } from "@/app/api/copilot/actions/[id]/route";
 const mock = vi.hoisted(() => ({
   auth: vi.fn(), checkRateLimit: vi.fn(), proposeAction: vi.fn(), decideAction: vi.fn(),
 }));
-vi.mock("@/lib/auth", () => ({ auth: mock.auth }));
+vi.mock("@/lib/auth-session", () => ({ auth: mock.auth }));
 vi.mock("@/lib/ratelimit", () => ({ checkRateLimit: mock.checkRateLimit }));
 vi.mock("./actions", () => ({ proposeAction: mock.proposeAction, decideAction: mock.decideAction }));
 

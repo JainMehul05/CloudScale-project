@@ -8,9 +8,6 @@ const nextConfig: NextConfig = {
     "@opentelemetry/api", "@opentelemetry/core", "@opentelemetry/resources", "@opentelemetry/context-async-hooks",
     "@opentelemetry/exporter-trace-otlp-http", "@opentelemetry/exporter-logs-otlp-http",
   ],
-  outputFileTracingIncludes: {
-    '/app/apps/web/**/*': ['/app/node_modules/dockerode/**/*'],
-  },
 };
 
 export default nextConfig;

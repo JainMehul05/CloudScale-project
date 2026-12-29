@@ -48,7 +48,7 @@ ENV NODE_ENV=production
 
 # Copy standalone output
 COPY --from=builder /app/apps/web/.next/standalone/apps/web/ ./apps/web/
-# Use builder's full node_modules instead of standalone (which doesn't trace dockerode deps properly)
+# Keep builder's node_modules for serverExternalPackages (Prisma, OpenTelemetry, Pino, prom-client, pg)
 COPY --from=builder /app/node_modules ./node_modules
 RUN set -e; \
     set -- /app/node_modules/.prisma/client/libquery_engine-linux-musl*.so.node; \

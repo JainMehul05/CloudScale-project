@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { GET } from "./route";
 
 const { findUnique } = vi.hoisted(() => ({ findUnique: vi.fn() }));
-vi.mock("@/lib/auth", () => ({ auth: async () => ({ user: { id: "owner" } }) }));
+vi.mock("@/lib/auth-session", () => ({ auth: async () => ({ user: { id: "owner" } }) }));
 vi.mock("@/lib/prisma", () => ({ prisma: { deployment: { findUnique } } }));
 
 afterEach(() => vi.unstubAllEnvs());

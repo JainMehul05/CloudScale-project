@@ -1,10 +1,11 @@
 import { observeRoute } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { encrypt, serializeEncrypted } from "@/lib/encryption";
 
 type Environment = "DEVELOPMENT" | "PREVIEW" | "PRODUCTION";
+const VALID_ENVIRONMENTS: Environment[] = ["DEVELOPMENT", "PREVIEW", "PRODUCTION"];
 
 async function checkProjectOwnership(projectId: string, userId: string) {
   const project = await prisma.project.findUnique({
@@ -25,8 +26,11 @@ async function handleGET(
     }
 
     const { id: projectId } = await params;
-    const searchParams = request.nextUrl.searchParams;
-    const environment = (searchParams.get("environment") as Environment) || "PRODUCTION";
+    const rawEnvironment = request.nextUrl.searchParams.get("environment") || "PRODUCTION";
+    if (!VALID_ENVIRONMENTS.includes(rawEnvironment as Environment)) {
+      return NextResponse.json({ error: "Invalid environment" }, { status: 400 });
+    }
+    const environment = rawEnvironment as Environment;
 
     if (!(await checkProjectOwnership(projectId, session.user.id))) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -87,12 +91,22 @@ async function handlePOST(
       return NextResponse.json({ error: "Project not found" }, { status: 404 });
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
     const { key, value, environment = "PRODUCTION" } = body;
 
-    if (!key || !value) {
+    if (typeof key !== "string" || typeof value !== "string" || !key || !value) {
       return NextResponse.json(
         { error: "Key and value are required" },
+        { status: 400 }
+      );
+    }
+
+    if (key.length > 100 || value.length > 5000) {
+      return NextResponse.json(
+        { error: "Key (max 100 chars) or value (max 5000 chars) exceeds length limit" },
         { status: 400 }
       );
     }
@@ -107,8 +121,10 @@ async function handlePOST(
       );
     }
 
-    const validEnvironments: Environment[] = ["DEVELOPMENT", "PREVIEW", "PRODUCTION"];
-    const env: Environment = validEnvironments.includes(environment as Environment) ? environment as Environment : "PRODUCTION";
+    if (typeof environment !== "string" || !VALID_ENVIRONMENTS.includes(environment as Environment)) {
+      return NextResponse.json({ error: "Invalid environment" }, { status: 400 });
+    }
+    const env = environment as Environment;
 
     const existing = await prisma.environmentVariable.findUnique({
       where: {

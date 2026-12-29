@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, Mock } from 'vitest';
 import { NextRequest } from 'next/server';
 
 // Mock the auth module
-vi.mock('@/lib/auth', () => ({
+vi.mock('@/lib/auth-session', () => ({
   auth: vi.fn(),
 }));
 
@@ -25,7 +25,7 @@ vi.mock('@/lib/encryption', () => ({
   serializeEncrypted: vi.fn(),
 }));
 
-import { auth } from '@/lib/auth';
+import { auth } from '@/lib/auth-session';
 import { prisma } from '@/lib/prisma';
 import { encrypt, serializeEncrypted } from '@/lib/encryption';
 import { POST } from '@/app/api/projects/[id]/env/route';

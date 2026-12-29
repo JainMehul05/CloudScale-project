@@ -1,16 +1,20 @@
 "use client";
 
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
-import { AccountLayout, accountCallback } from "@/components/ui/AccountLayout";
+import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, Mail } from "lucide-react";
+import { OAuthButtons, useAuthProviderFlags } from "@/components/auth/OAuthButtons";
+import { useAuthMode } from "@/components/auth/AuthModeContext";
+import { ClerkSetupNotice } from "@/components/auth/ClerkSetupNotice";
+import { safeCallbackUrl } from "@/components/auth/auth-utils";
 
 function SignInForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const callbackUrl = accountCallback(params.get("callbackUrl"));
+  const callbackUrl = safeCallbackUrl(params.get("callbackUrl"));
+  const flags = useAuthProviderFlags();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
@@ -24,53 +28,190 @@ function SignInForm() {
     setBusy(true);
     setError("");
     try {
-      const result = await signIn("credentials", { email, password, redirect: false, callbackUrl });
-      if (result?.error) setError("Invalid email or password.");
-      else { router.push(callbackUrl); router.refresh(); }
-    } catch { setError("Something went wrong. Please try again."); }
-    finally { setBusy(false); }
+      const result = await signIn("credentials", { email: email.trim(), password, redirect: false, callbackUrl });
+      if (result?.error) setError("Invalid email or password. Make sure your email is verified.");
+      else {
+        router.push(callbackUrl);
+        router.refresh();
+      }
+    } catch {
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function resend() {
+    if (!email.trim()) {
+      setVerification("Enter your email address above to request a new verification link.");
+      document.getElementById("email")?.focus();
+      return;
+    }
     setSending(true);
+    setVerification("");
     try {
       const response = await fetch("/api/auth/resend-verification", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }),
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       setVerification(result.message ?? result.error ?? "Unable to resend right now.");
-    } catch { setVerification("Unable to resend right now."); }
-    finally { setSending(false); }
+    } catch {
+      setVerification("Unable to resend right now.");
+    } finally {
+      setSending(false);
+    }
   }
 
+  const cbQuery = callbackUrl !== "/dashboard" ? `&callbackUrl=${encodeURIComponent(callbackUrl)}` : "";
+
   return (
-    <>
-      {(error || params.get("error")) && <p className="account-notice account-error" role="alert">{error || "Sign-in failed. Check your account and try again."}</p>}
-      {params.get("registered") && <p className="account-notice" role="status">Check your inbox for the verification email before signing in.</p>}
-      {params.get("verified") && <p className="account-notice" role="status">Email verified. You can now sign in.</p>}
-      <form className="account-form" onSubmit={submit}>
-        <div className="account-field"><label htmlFor="email">Email</label>
-          <input id="email" name="email" type="email" autoComplete="email" spellCheck={false} required placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} />
+    <div className="auth-card-content">
+      <div className="auth-card-heading">
+        <p className="auth-card-eyebrow">Workspace access</p>
+        <h1>Sign in</h1>
+        <p>Access your CloudScale projects, deployments, and logs.</p>
+      </div>
+
+      <OAuthButtons callbackUrl={callbackUrl} flags={flags} />
+
+      <div className="auth-divider">or continue with email</div>
+
+      <nav className="auth-mode-switch" data-active-index="0" aria-label="Sign-in method">
+        <span className="auth-mode-thumb" aria-hidden="true" />
+        <span className="auth-mode-tab" data-active="true" aria-current="page">
+          <KeyRound size={14} aria-hidden="true" />
+          Password
+        </span>
+        <Link className="auth-mode-tab" href={`/auth/otp?mode=login${cbQuery}`}>
+          <Mail size={14} aria-hidden="true" />
+          Email code
+        </Link>
+      </nav>
+
+      {(error || params.get("error")) && (
+        <p className="auth-notice auth-error" role="alert">
+          {error || "Sign-in failed. Check your account details and try again."}
+        </p>
+      )}
+      {params.get("registered") === "true" && (
+        <p className="auth-notice auth-success" role="status">
+          Check your inbox for the verification link before signing in.
+        </p>
+      )}
+      {params.get("registered") === "pending-mail" && (
+        <p className="auth-notice auth-info" role="status">
+          Account saved, but email delivery is not configured on this host yet. Configure Resend or VERIFICATION_MAIL_ENDPOINT to send verification links.
+        </p>
+      )}
+      {params.get("verified") === "true" && (
+        <p className="auth-notice auth-success" role="status">
+          Email verified. You can now sign in.
+        </p>
+      )}
+      {params.get("reset") === "true" && (
+        <p className="auth-notice auth-success" role="status">
+          Password updated. Sign in with your new password.
+        </p>
+      )}
+
+      <form className="auth-form" onSubmit={submit}>
+        <div className="auth-field">
+          <label htmlFor="email">Email</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            spellCheck={false}
+            required
+            placeholder="you@example.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
         </div>
-        <div className="account-field"><label htmlFor="password">Password</label>
-          <div className="account-password"><input id="password" name="password" type={shown ? "text" : "password"} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
-            <button type="button" aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}>{shown ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}</button>
+
+        <div className="auth-field">
+          <div className="auth-label-row">
+            <label htmlFor="password">Password</label>
+            <Link className="auth-link" href="/auth/forgot-password">
+              Forgot password?
+            </Link>
+          </div>
+          <div className="auth-password-wrap">
+            <input
+              id="password"
+              name="password"
+              type={shown ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <button
+              type="button"
+              className="auth-eye-btn"
+              aria-label={shown ? "Hide password" : "Show password"}
+              onClick={() => setShown(!shown)}
+            >
+              {shown ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+            </button>
           </div>
         </div>
-        <button type="submit" className="release-button account-submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}<ArrowRight size={18} aria-hidden="true" /></button>
+
+        <button type="submit" className="auth-btn-primary" disabled={busy}>
+          {busy ? (
+            <>
+              <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+              <span>Signing in…</span>
+            </>
+          ) : (
+            <>
+              <span>Sign in</span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </>
+          )}
+        </button>
       </form>
-      <div className="account-other">
-        <p>New to CloudScale? <Link href={callbackUrl !== "/dashboard" ? `/auth/register?callbackUrl=${encodeURIComponent(callbackUrl)}` : "/auth/register"}>Create an account</Link></p>
-        <button type="button" className="account-text-button" disabled={sending} onClick={() => {
-          if (!email.trim()) { setVerification("Enter your account email above to request a new link."); document.getElementById("email")?.focus(); return; }
-          void resend();
-        }}>{sending ? "Sending…" : "Resend verification email"}</button>
-        {verification && <p className="account-notice" role="status">{verification}</p>}
+
+      {verification && (
+        <p className="auth-notice auth-info" role="status">
+          {verification}
+        </p>
+      )}
+
+      <div className="auth-footer">
+        <div className="auth-footer-links">
+          <p>
+            New here?{" "}
+            <Link
+              className="auth-link"
+              href={callbackUrl !== "/dashboard" ? `/auth/register?callbackUrl=${encodeURIComponent(callbackUrl)}` : "/auth/register"}
+            >
+              Create account
+            </Link>
+          </p>
+          <button type="button" className="auth-text-btn" disabled={sending} onClick={() => void resend()}>
+            {sending ? "Sending…" : "Resend verification"}
+          </button>
+        </div>
       </div>
-    </>
+    </div>
   );
 }
 
 export default function SignInPage() {
-  return <AccountLayout title="Sign in" description="Access your projects, deployments, and monitoring."><Suspense fallback={<p role="status">Loading sign-in form…</p>}><SignInForm /></Suspense></AccountLayout>;
+  const { managedIdentity, clerkConfigured } = useAuthMode();
+  const router = useRouter();
+  useEffect(() => {
+    if (managedIdentity && clerkConfigured) router.replace("/auth/clerk/sign-in");
+  }, [managedIdentity, clerkConfigured, router]);
+  if (managedIdentity && !clerkConfigured) return <ClerkSetupNotice mode="sign-in" />;
+  if (managedIdentity) return <p className="auth-loading" role="status">Redirecting to Clerk sign-in…</p>;
+  return (
+    <Suspense fallback={<p className="auth-loading" role="status">Loading sign-in…</p>}>
+      <SignInForm />
+    </Suspense>
+  );
 }

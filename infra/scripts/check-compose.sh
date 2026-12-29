@@ -28,6 +28,11 @@ for (const name of ["postgres", "redis"]) {
 assert.ok("ingress" in services.web.networks);
 assert.ok(!("ingress" in services.worker.networks));
 assert.ok(!services.proxy.volumes.some(volume => volume.source === "/var/run/docker.sock"));
+assert.ok(!(services.web.volumes || []).some(volume => volume.source === "/var/run/docker.sock"));
+assert.ok(!services.web.environment.DOCKER_HOST);
+assert.equal(services.worker.environment.CLOUDSCALE_EXECUTION_MODE, "isolated");
+assert.equal(services.worker.environment.CLOUDSCALE_BUILDER_CERT_PATH, "/run/cloudscale-builder-tls");
+assert.ok(services.worker.volumes.some(volume => volume.target === "/run/cloudscale-builder-tls" && volume.read_only && volume.bind?.create_host_path === false));
 for (const name of ["web", "worker"]) {
   assert.equal(services[name].environment.CLOUDSCALE_WORKLOAD_NETWORK, "cloudscale-policy-workloads");
   assert.ok(!services[name].environment.DATABASE_URL.includes("cloudscale123"));

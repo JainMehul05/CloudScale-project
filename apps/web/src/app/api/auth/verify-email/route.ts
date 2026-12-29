@@ -1,3 +1,4 @@
+import { isClerkMode, legacyEndpointGoneResponse } from "@/lib/auth-mode";
 import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -5,6 +6,7 @@ import { hashVerificationToken } from "@/lib/email";
 import { AuditAction } from "@/lib/audit";
 
 async function handleGET(request: Request) {
+  if (isClerkMode()) return legacyEndpointGoneResponse();
   const token = new URL(request.url).searchParams.get("token");
   if (!token || !/^[a-f0-9]{64}$/.test(token)) {
     return NextResponse.json({ error: "Invalid or expired verification token" }, { status: 400 });

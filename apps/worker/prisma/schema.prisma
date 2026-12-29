@@ -156,6 +156,8 @@ model User {
   emailVerified        DateTime?
   image                String?
   password             String?
+  clerkUserId          String?   @unique
+  identityDisabledAt   DateTime?
   failedLoginAttempts  Int       @default(0)
   sessionVersion       Int       @default(0)
   lockedUntil          DateTime?
@@ -166,6 +168,75 @@ model User {
   projects             Project[]
   auditLogs            AuditLog[]
   activityLogs         ActivityLog[]
+  passwordResetTokens  PasswordResetToken[]
+  deploymentNotifications Boolean @default(false)
+  notificationDeliveries NotificationDelivery[]
+}
+
+model ClerkIdentityState {
+  clerkUserId String    @id
+  lastEventAt BigInt
+  deletedAt   DateTime?
+  providerDisabledAt DateTime?
+  profileConflictAt DateTime?
+}
+
+model ClerkWebhookDelivery {
+  id          String   @id
+  processedAt DateTime @default(now())
+}
+
+model NotificationDelivery {
+  id           String   @id
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deploymentId String
+  projectName  String
+  outcome      String
+  state        String   @default("PENDING")
+  attempts     Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+  sentAt       DateTime?
+
+  @@unique([deploymentId, outcome])
+  @@index([state, nextAttemptAt])
+  @@index([userId, createdAt])
+}
+
+enum AuthOtpPurpose {
+  SIGNUP
+  LOGIN
+}
+
+model EmailOtpChallenge {
+  id          String         @id @default(uuid())
+  email       String
+  purpose     AuthOtpPurpose
+  name        String?
+  codeHash    String
+  attempts    Int            @default(0)
+  maxAttempts Int            @default(5)
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  resendAfter DateTime
+  ipAddress   String?
+  createdAt   DateTime       @default(now())
+
+  @@index([email, purpose, createdAt])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, expiresAt])
 }
 
 model Account {

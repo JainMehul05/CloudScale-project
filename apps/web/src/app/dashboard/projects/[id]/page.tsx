@@ -35,7 +35,8 @@ type Project = {
 };
 
 const environments = ["PRODUCTION", "PREVIEW", "DEVELOPMENT"] as const;
-const stopStates: DeploymentStatus[] = ["BUILDING", "STARTING", "HEALTH_CHECK", "RUNNING"];
+const cancelStates: DeploymentStatus[] = ["QUEUED", "VALIDATING", "CLONING", "DETECTING", "BUILDING", "STARTING", "HEALTH_CHECK"];
+const stopStates: DeploymentStatus[] = ["RUNNING"];
 const retryStates: DeploymentStatus[] = ["RUNNING", "FAILED", "STOPPED"];
 
 export default function ProjectDetailPage() {
@@ -153,6 +154,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           {releases.length ? <ol className="atlas-project-releases" aria-label="Deployments">
             {releases.map(release => {
               const actions = [
+                ...(cancelStates.includes(release.status) ? [{ path: "cancel", label: "Cancel", success: "Cancellation requested." }] : []),
                 ...(stopStates.includes(release.status) ? [{ path: "stop", label: "Stop", success: "Deployment stopped." }] : []),
                 ...(retryStates.includes(release.status) ? [{ path: "restart", label: release.status === "RUNNING" ? "Restart" : "Retry", success: "Replacement queued." }] : []),
               ];
@@ -161,7 +163,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
               return <li key={release.id}>
               <GitCommitHorizontal size={20} aria-hidden="true" />
               <div className="atlas-project-release-name"><Link href={`/dashboard/deployments/${release.id}`}>Release <code>{release.id.slice(0, 8)}</code></Link>
-                <p>{release.pullRequest ? `PR #${release.pullRequest}` : release.commitSha ? release.commitSha.slice(0, 12) : release.gitRef || project.branch} · <time dateTime={release.createdAt}>{new Date(release.createdAt).toLocaleString()}</time></p>
+                <p>{release.pullRequest ? `PR #${release.pullRequest}` : release.commitSha ? release.commitSha.slice(0, 12) : release.gitRef || project.branch} · <time dateTime={release.createdAt}>{new Date(release.createdAt).toLocaleString([], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })}</time></p>
               </div>
               <StatusBadge status={release.status} />
               <div className="atlas-project-release-menu">

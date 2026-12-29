@@ -1,6 +1,6 @@
 import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { workloadUrl } from "@/lib/workload-url";
 import { prisma } from "@/lib/prisma";
 

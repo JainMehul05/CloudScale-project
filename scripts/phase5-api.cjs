@@ -1,12 +1,37 @@
 const assert = require('node:assert/strict');
 const { createHmac, randomUUID } = require('node:crypto');
-const { readFileSync, writeFileSync } = require('node:fs');
+const { existsSync, readFileSync, writeFileSync } = require('node:fs');
+assert.equal(existsSync('/var/run/docker.sock'), false, 'web container must not mount Docker socket');
 const { setTimeout: pause } = require('node:timers/promises');
 const bcrypt = require('/app/node_modules/bcryptjs');
 const { PrismaClient } = require('/app/node_modules/@prisma/client');
-const Docker = require('/app/node_modules/dockerode');
 const prisma = new PrismaClient();
-const docker = new Docker({ socketPath: '/var/run/docker.sock' });
+async function probe(endpoint, body) {
+  const response = await fetch('http://dockerprobe:8026' + endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30000),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    const err = new Error(data.error || 'Docker probe failed');
+    err.statusCode = data.statusCode || response.status;
+    throw err;
+  }
+  return data;
+}
+const docker = {
+  getContainer: (id) => ({
+    inspect: () => probe('/inspect-container', { id }),
+    stop: () => probe('/container-action', { id, action: 'stop' }),
+    start: () => probe('/container-action', { id, action: 'start' }),
+  }),
+  getImage: (id) => ({
+    inspect: () => probe('/inspect-image', { id }),
+  }),
+  listContainers: ({ all, filters } = {}) => probe('/list-containers', { all, label: filters?.label || [] }),
+};
 const origin = process.env.NEXTAUTH_URL;
 const [repository, run, firstSha, secondSha] = process.argv.slice(2);
 const productionCanary = 'isolated-production-value';

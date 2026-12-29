@@ -26,11 +26,12 @@ RUN --mount=type=cache,target=/root/.cache/prisma,sharing=locked \
     done
 
 # Copy worker source files
-COPY apps/worker/worker.js apps/worker/cleanup-container.js apps/worker/docker-build.js apps/worker/git-repository.js ./apps/worker/
+COPY apps/worker/worker.js apps/worker/cleanup-container.js apps/worker/docker-build.js apps/worker/docker-client.js apps/worker/isolated-builder.js apps/worker/lifecycle-worker.js apps/worker/git-repository.js ./apps/worker/
 COPY apps/worker/test-producer.js ./apps/worker/
 COPY apps/worker/test-docker.js ./apps/worker/
 COPY apps/worker/github-deployments.js ./apps/worker/
 COPY apps/worker/worker-metrics.js apps/worker/workload-samples.js ./apps/worker/
+COPY apps/worker/deployment-notifications.js ./apps/worker/
 COPY packages/github.cjs ./packages/
 COPY packages/observability.cjs ./packages/
 

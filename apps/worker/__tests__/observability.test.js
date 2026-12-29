@@ -4,6 +4,19 @@ import telemetry from '../../../packages/observability.cjs';
 
 afterEach(() => vi.unstubAllEnvs());
 
+test('redacts unlabeled operator credentials and masks longest overlapping secrets first', () => {
+  vi.stubEnv('AUTH_SECRET', 'fixture-auth-secret');
+  vi.stubEnv('GOOGLE_CLIENT_SECRET', 'fixture-google-secret');
+  vi.stubEnv('RESEND_API_KEY', 'fixture-mail-secret');
+  const input = 'fixture-auth-secret fixture-google-secret fixture-mail-secret prefix-long';
+  const output = telemetry.redactText(input, ['prefix', 'prefix-long']);
+  expect(output).toBe('[redacted] [redacted] [redacted] [redacted]');
+});
+
+test('omits oversized records before an input boundary can cut through secret values', () => {
+  expect(telemetry.redactText('x'.repeat(65532) + 'fixture-token', ['fixture-token'])).toBe('[oversized record omitted]');
+});
+
 test('redacts synthetic credentials, including private keys, and accepts only configured scrape authorization', () => {
   const fake = '0123456789012345678901234567890123456789';
   expect(telemetry.redactText(`DATABASE_URL=postgresql://fixture:fact@fixture.invalid/a\nTOKEN=${fake}\nBearer az123\nvalue custom-fixture`, ['custom-fixture']))

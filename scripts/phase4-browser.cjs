@@ -289,8 +289,41 @@ async function main() {
           await navigate(route);
           await waitFor(() => evaluate(`location.pathname === ${JSON.stringify(route)} && Boolean(document.querySelector('main')) && Boolean(document.querySelector('header h1')) && ![...document.querySelectorAll('main [aria-busy=true],main [role=status]')].some(x=>x.textContent.trim().startsWith('Loading'))`), name + ' rendered');
           if (axe) await evaluate(`(function(){${axe}\n})()`);
+          if (name === 'account-settings') {
+            await waitFor(() => evaluate("document.querySelector('#email')?.hasAttribute('readonly')"), 'email input is readOnly');
+            await click('Notifications');
+            await waitFor(() => evaluate("Boolean(document.querySelector('input[aria-label=\"Deployment Updates\"]:not(:disabled)'))"), 'accessible Notifications toggles');
+            await evaluate("document.querySelector('input[aria-label=\"Deployment Updates\"]').click()");
+            await waitFor(() => evaluate("document.querySelector('input[aria-label=\"Deployment Updates\"]:not(:disabled)')?.checked === true"), 'Deployment Updates enabled');
+            await click('Appearance');
+            await waitFor(() => evaluate("Boolean(document.querySelector('input[aria-label=\"Compact mode\"]'))"), 'accessible Appearance controls');
+            await evaluate("document.querySelector('input[aria-label=\"Compact mode\"]').click()");
+            await navigate(route);
+            await waitFor(() => evaluate("document.querySelector('#email')?.hasAttribute('readonly')"), 'Settings hydrated after reload');
+            if (axe) await evaluate(`(function(){${axe}\n})()`);
+            await click('Notifications');
+            await waitFor(() => evaluate("document.querySelector('input[aria-label=\"Deployment Updates\"]:not(:disabled)')?.checked === true"), 'account persists Notifications toggle across reload');
+            assert.equal(await evaluate("fetch('/api/auth/notification-preferences').then(r=>r.json()).then(data=>data.deploymentNotifications)"), true, 'server persisted Notifications preference');
+            await click('Appearance');
+            await waitFor(() => evaluate("Boolean(document.querySelector('input[aria-label=\"Compact mode\"]')?.checked)"), 'localStorage persists Compact mode across reload');
+            await waitFor(() => evaluate("getComputedStyle(document.querySelector('main h2.mb-2').closest('div.space-y-6')).opacity === '1'"), 'Appearance tab fade complete');
+            if (axe) {
+              const appearViolations = await scanAccessibility();
+              assert.deepEqual(appearViolations, [], 'Settings Appearance axe violations');
+            }
+            await click('Security');
+            await waitFor(() => evaluate("Boolean(document.querySelector('button[aria-label=\"Show current password\"]'))"), 'accessible Security eye toggle');
+            await waitFor(() => evaluate("getComputedStyle(document.querySelector('button[aria-label=\"Show current password\"]').closest('div.space-y-6')).opacity === '1'"), 'Security tab fade complete');
+            if (axe) {
+              const secViolations = await scanAccessibility();
+              assert.deepEqual(secViolations, [], 'Settings Security axe violations');
+            }
+            await evaluate("[...document.querySelectorAll('.workspace-settings-nav button')].find(b => b.textContent.trim() === 'Account').click()");
+            await waitFor(() => evaluate("document.querySelector('#email')?.hasAttribute('readonly')"), 'returned to Account tab');
+            console.log('PASS Settings readOnly email, aria-labels, localStorage reload persistence and Security/Appearance axe checks');
+          }
           if (name === 'copilot-disabled') {
-            await waitFor(() => evaluate("document.body.innerText.includes('Local Copilot is disabled on this host.')"), 'disabled Copilot notice');
+            await waitFor(() => evaluate("document.body?.innerText.includes('Local Copilot is disabled on this host.')"), 'disabled Copilot notice');
             const status = await evaluate(`fetch('/api/copilot', {method:'POST',headers:{'content-type':'application/json'}, body:JSON.stringify({deploymentId:${JSON.stringify(deployment)}, question:'Summarize this release.'})}).then(r=>r.status)`);
             assert.equal(status, 503);
           }
@@ -346,7 +379,7 @@ async function main() {
         console.log('PASS CloudScale account, project, deployment and monitoring screens at desktop and mobile widths');
       }
       await navigate('/dashboard/monitoring');
-      await waitFor(() => evaluate("location.pathname === '/dashboard/monitoring' && document.body.innerText.includes('Recent deployments')"), 'tenant monitoring overview');
+      await waitFor(() => evaluate("location.pathname === '/dashboard/monitoring' && document.body?.innerText.includes('Recent deployments')"), 'tenant monitoring overview');
       assert.equal(await status('/api/monitoring?range=1h'), 200);
       for (const width of [1440, 1280, 768, 390]) {
         await command('Emulation.setDeviceMetricsOverride', { width, height: 920, deviceScaleFactor: 1, mobile: false });
@@ -408,7 +441,7 @@ async function main() {
         level.value = "error";
         level.dispatchEvent(new Event("change", { bubbles: true }));
       })()`);
-      await waitFor(() => evaluate("document.body.innerText.includes('No log entries match')"), 'error filter empty state');
+      await waitFor(() => evaluate("document.body?.innerText.includes('No log entries match')"), 'error filter empty state');
       await evaluate(`document.querySelector('button[aria-label="User menu"]').click()`);
       await click('Sign out');
       await waitFor(() => evaluate("location.pathname === '/'"), 'sign-out completion');
@@ -436,7 +469,7 @@ async function main() {
         [...document.querySelectorAll('label')].find(label => label.textContent.includes('Preview same-repository')).querySelector('input').click();
       })()`);
       await click('Save GitHub settings');
-      await waitFor(() => evaluate("document.body.innerText.includes('GitHub settings saved.')"), 'GitHub settings persisted');
+      await waitFor(() => evaluate("document.body?.innerText.includes('GitHub settings saved.')"), 'GitHub settings persisted');
       const connection = await evaluate(`fetch(${JSON.stringify(api)}).then(r => r.json()).then(data => data.connection)`);
       assert.equal(connection.repositoryId, '202');
       assert.equal(connection.productionBranch, 'main');
@@ -444,7 +477,7 @@ async function main() {
       assert.equal(connection.previews, true);
       await click('Disconnect GitHub');
       await click('Confirm disconnect');
-      await waitFor(() => evaluate("document.body.innerText.includes('GitHub repository disconnected.')"), 'GitHub disconnect');
+      await waitFor(() => evaluate("document.body?.innerText.includes('GitHub repository disconnected.')"), 'GitHub disconnect');
       assert.equal(await evaluate(`fetch(${JSON.stringify(api)}).then(r => r.json()).then(data => data.connection)`), null);
       console.log('PASS Chromium GitHub installation selection, repository settings and disconnect');
       return;
@@ -498,7 +531,7 @@ async function main() {
     await fill('name', 'x'.repeat(81));
     await fill('branch', branch);
     await evaluate(`${projectSubmit}.click()`);
-    await waitFor(() => evaluate("document.body.innerText.includes('Enter a valid project name')"), 'server validation error');
+    await waitFor(() => evaluate("document.body?.innerText.includes('Enter a valid project name')"), 'server validation error');
     await fill('name', run + '-ui');
     await evaluate(`${projectSubmit}.click()`);
     await waitFor(() => evaluate("/^\\/dashboard\\/projects\\/[a-f0-9-]{36}$/.test(location.pathname)"), 'created project');
@@ -512,12 +545,12 @@ async function main() {
       await waitFor(async () => {
         const result = await read(deploymentAPI());
         assert.notEqual(result.status, 'FAILED', 'browser-created deployment failed');
-        return result.status === 'RUNNING' && await evaluate("document.body.innerText.includes('RUNNING') && Boolean(" + button('Stop') + ')');
+        return result.status === 'RUNNING' && await evaluate("document.body?.innerText.includes('RUNNING') && Boolean(" + button('Stop') + ')');
       }, 'running deployment and visible Stop control', 420000);
     };
     await navigate(detail());
     await running();
-    await waitFor(() => evaluate("document.body.innerText.includes('Validating repository URL')"), 'persisted deployment logs');
+    await waitFor(() => evaluate("document.body?.innerText.includes('Validating repository URL')"), 'persisted deployment logs');
     if (bundled.toLowerCase() === 'true') {
       const live = new URL((await read(deploymentAPI())).liveUrl);
       assert.equal(live.hostname, id + '.localhost');
@@ -533,7 +566,7 @@ async function main() {
       await running();
     }
     await click('Stop');
-    await waitFor(async () => (await read(deploymentAPI())).status === 'STOPPED' && await evaluate("document.body.innerText.includes('STOPPED') && Boolean(" + button('Start') + ')'), 'stopped deployment');
+    await waitFor(async () => (await read(deploymentAPI())).status === 'STOPPED' && await evaluate("document.body?.innerText.includes('STOPPED') && Boolean(" + button('Start') + ')'), 'stopped deployment');
     for (const action of ['Start', 'Restart']) {
       const old = detail();
       await click(action);

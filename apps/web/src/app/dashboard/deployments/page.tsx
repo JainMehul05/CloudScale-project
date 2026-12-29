@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, Plus, RotateCw, Search } from "lucide-react";
 import { DashboardLayout } from "@/components/cloudscale/DashboardLayout";
 import { DeploymentLedger, type DeploymentRecord } from "@/components/cloudscale/DeploymentLedger";
 import { Button } from "@/components/ui/button";
+import { useAuthMode } from "@/components/auth/AuthModeContext";
 
 const states = ["RUNNING", "FAILED", "STOPPED", "QUEUED", "VALIDATING", "CLONING", "DETECTING", "BUILDING", "STARTING", "HEALTH_CHECK"];
 const metrics = [
@@ -26,8 +27,10 @@ export default function DeploymentsPage() {
   const [sort, setSort] = useState<Sort>("createdAt");
   const [ascending, setAscending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [sessionError, setSessionError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const router = useRouter();
+  const { managedIdentity } = useAuthMode();
 
   useEffect(() => {
     const abort = new AbortController();
@@ -39,7 +42,15 @@ export default function DeploymentsPage() {
         const [deployments, statistics] = await Promise.all(
           ["/api/deployments", "/api/projects/stats"].map(path => fetch(path, { cache:"no-store", signal: abort.signal })),
         );
-        if (deployments.status === 401) { router.push("/auth/signin?callbackUrl=/dashboard/deployments"); return; }
+        if (deployments.status === 401) {
+          if (managedIdentity) {
+            setSessionError(true);
+            clearInterval(timer);
+            return;
+          }
+          router.push("/auth/signin?callbackUrl=/dashboard/deployments");
+          return;
+        }
         if (!deployments.ok) throw new Error("deployments unavailable");
         const data: DeploymentRecord[] = await deployments.json();
         if (abort.signal.aborted) return;
@@ -53,7 +64,7 @@ export default function DeploymentsPage() {
     void read();
     const timer = setInterval(read, 10000);
     return () => { clearInterval(timer); abort.abort(); };
-  }, [refresh, router]);
+  }, [managedIdentity, refresh, router]);
 
   const terms = search.trim().toLowerCase();
   const results = records?.filter(record => (!filter || record.status === filter) && (!terms ||
@@ -89,6 +100,8 @@ export default function DeploymentsPage() {
             {ascending ? <ArrowUp size={15} aria-hidden="true" /> : <ArrowDown size={15} aria-hidden="true" />}
           </Button>
         </div>
+        {sessionError && <div className="workspace-ledger-message" role="alert"><span>Could not verify your workspace session. Reload to retry or sign out from the Account menu.</span>
+          <button type="button" onClick={() => window.location.reload()}><RotateCw size={15} aria-hidden="true" /> Reload</button></div>}
         {failed && <div className="workspace-ledger-message" role="status"><span>Could not refresh the release history.</span>
           <button type="button" onClick={() => setRefresh(n => n + 1)}><RotateCw size={15} aria-hidden="true" /> Retry</button></div>}
         {results ? <>

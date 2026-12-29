@@ -1,7 +1,7 @@
 import { observeRoute } from "@/lib/telemetry";
 import { ActivityAction, createActivityLog } from "@/lib/activity";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { workloadUrl } from "@/lib/workload-url";
 import { prisma } from "@/lib/prisma";
 
@@ -116,37 +116,23 @@ async function handlePATCH(
       return NextResponse.json({ error: "Project not found or access denied" }, { status: 404 });
     }
 
-    const body = await request.json();
-    const { name } = body;
+    const body = await request.json().catch(() => null);
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
 
-    if (!name || !name.trim()) {
+    if (!name) {
       return NextResponse.json({ error: "Project name is required" }, { status: 400 });
     }
 
-    if (!/^[a-zA-Z0-9_-]+$/.test(name.trim())) {
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(name)) {
       return NextResponse.json(
-        { error: "Use only letters, numbers, hyphens, and underscores" },
+        { error: "Use up to 80 letters, numbers, hyphens, and underscores" },
         { status: 400 }
       );
     }
 
-    const existingProject = await prisma.project.findFirst({
-      where: {
-        name: name.trim(),
-        NOT: { id: projectId },
-      },
-    });
-
-    if (existingProject) {
-      return NextResponse.json(
-        { error: "A project with this name already exists" },
-        { status: 409 }
-      );
-    }
-
     const updatedProject = await prisma.project.update({
-      where: { id: projectId },
-      data: { name: name.trim() },
+      where: { id: projectId, userId: session.user.id },
+      data: { name },
       select: {
         id: true,
         name: true,
@@ -159,6 +145,13 @@ async function handlePATCH(
     await createActivityLog({ userId: session.user.id, action: ActivityAction.PROJECT_UPDATED, metadata: { projectId: projectId } });
     return NextResponse.json(updatedProject);
   } catch (error: unknown) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code === "P2002") {
+      return NextResponse.json({ error: "This project name is unavailable" }, { status: 409 });
+    }
+    if (code === "P2025") {
+      return NextResponse.json({ error: "Project not found or access denied" }, { status: 404 });
+    }
     console.error("Error updating project:", error);
     return NextResponse.json(
       { error: "Failed to update project" },

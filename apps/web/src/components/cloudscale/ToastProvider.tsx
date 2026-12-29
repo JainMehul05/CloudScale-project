@@ -50,8 +50,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 function ToastItem({ toast, onClose }: { toast: Toast; onClose: (id: string) => void }) {
-  const duration = toast.duration ?? 4000;
-
   const typeStyles = {
     success: "bg-emerald-500/10 border-emerald-500/20 text-emerald-400",
     error: "bg-red-500/10 border-red-500/20 text-red-400",

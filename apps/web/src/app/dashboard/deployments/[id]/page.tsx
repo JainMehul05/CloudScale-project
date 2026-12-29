@@ -102,22 +102,28 @@ function DeploymentScreen({ id }: { id: string }) {
     return () => { clearTimeout(startup); request.current?.abort(); clearInterval(timer); };
   }, [refresh]);
 
-  async function run(action: "start" | "restart" | "stop" | "delete") {
+  async function run(action: "start" | "restart" | "stop" | "cancel" | "delete") {
     if (changing) return;
     if (action === "stop" && !confirm("Stop this deployment?")) return;
+    if (action === "cancel" && !confirm("Cancel this deployment?")) return;
     if (action === "delete" && !confirm("Delete this deployment and its recorded logs?")) return;
     setChanging(true);
     setActionError("");
     try {
       const response = await fetch(url + "/" + action, { method: action === "delete" ? "DELETE" : "POST" });
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error || `Unable to ${action} this deployment. Refresh its status and try again.`);
+      }
       if (action === "delete") router.push("/dashboard");
-      else if (action === "stop") await refresh();
+      else if (action === "stop" || action === "cancel") await refresh();
       else {
         const result: { newDeploymentId: string } = await response.json();
         router.push(`/dashboard/deployments/${encodeURIComponent(result.newDeploymentId)}`);
       }
-    } catch { setActionError(`Unable to ${action} this deployment. Refresh its status and try again.`); }
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : `Unable to ${action} this deployment. Refresh its status and try again.`);
+    }
     finally { setChanging(false); }
   }
 
@@ -159,6 +165,7 @@ function DeploymentScreen({ id }: { id: string }) {
         <div className="atlas-deploy-actions">
           {liveHref && <a className="atlas-ui-action" href={liveHref} target="_blank" rel="noopener noreferrer">{deployment.pullRequest ? "Open preview" : "Open live"} <ArrowUpRight size={16} aria-hidden="true" /></a>}
           <Link className="atlas-ui-action" href={`/dashboard/deployments/${id}/copilot`}><ScanSearch size={16} aria-hidden="true" />{failed ? "Analyze failure" : "Copilot"}</Link>
+          {!terminal(deployment.status) && !deployment.retirementReason && <Button variant="outline" disabled={changing} onClick={() => run("cancel")}>Cancel</Button>}
           {deployment.status === "RUNNING" && <><Button variant="outline" disabled={changing} onClick={() => run("restart")}>Restart</Button><Button variant="outline" disabled={changing} onClick={() => run("stop")}>Stop</Button></>}
           {deployment.status === "STOPPED" && !deployment.retirementReason && <Button variant="outline" disabled={changing} onClick={() => run("start")}>Start</Button>}
           <Button className="atlas-delete" variant="destructive" disabled={changing} onClick={() => run("delete")}>Delete</Button>

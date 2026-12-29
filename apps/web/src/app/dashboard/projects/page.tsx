@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowDownWideNarrow, GitFork, Plus, RotateCw, Search } from "lucide-react";
 import { DashboardLayout } from "@/components/cloudscale/DashboardLayout";
 import { ProjectCard, type ProjectData } from "@/components/cloudscale/ProjectCard";
+import { useAuthMode } from "@/components/auth/AuthModeContext";
 
 const statuses = ["RUNNING", "BUILDING", "FAILED", "STOPPED", "QUEUED", "VALIDATING", "CLONING", "DETECTING", "STARTING", "HEALTH_CHECK"];
 const shortStatus = (status: string) => status.replaceAll("_", " ").toLowerCase().replace(/^./, letter => letter.toUpperCase());
@@ -14,6 +15,8 @@ export default function ProjectsPage() {
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectData[]>();
   const [error, setError] = useState("");
+  const [sessionError, setSessionError] = useState(false);
+  const { managedIdentity } = useAuthMode();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [sort, setSort] = useState<"createdAt" | "name">("createdAt");
@@ -28,7 +31,15 @@ export default function ProjectsPage() {
       controller = request;
       try {
         const response = await fetch("/api/projects", { cache: "no-store", signal: request.signal });
-        if (response.status === 401) { router.push("/auth/signin?callbackUrl=/dashboard/projects"); return; }
+        if (response.status === 401) {
+          if (managedIdentity) {
+            setSessionError(true);
+            clearInterval(timer);
+            return;
+          }
+          router.push("/auth/signin?callbackUrl=/dashboard/projects");
+          return;
+        }
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (!request.signal.aborted) { setProjects(data); setError(""); }
@@ -41,7 +52,7 @@ export default function ProjectsPage() {
     void refresh();
     const timer = setInterval(refresh, 10000);
     return () => { clearInterval(timer); controller?.abort(); };
-  }, [attempt, router]);
+  }, [attempt, managedIdentity, router]);
 
   const rows = useMemo(() => {
     const match = query.trim().toLowerCase();
@@ -78,6 +89,7 @@ export default function ProjectsPage() {
             <ArrowDownWideNarrow size={17} aria-hidden="true" />
           </button>
         </div>
+        {sessionError && <div role="alert" className="atlas-project-notice"><span>Could not verify your workspace session. Reload to retry or sign out from the Account menu.</span><button type="button" className="atlas-project-text-link" onClick={() => window.location.reload()}><RotateCw size={15} aria-hidden="true" /> Reload</button></div>}
         {error && <div role="status" className="atlas-project-notice"><span>{error}</span><button type="button" className="atlas-project-text-link" onClick={() => retry(n => n + 1)}><RotateCw size={15} aria-hidden="true" /> Retry</button></div>}
         {projects === undefined && !error && <p className="atlas-project-notice" role="status">Loading projects…</p>}
         {projects !== undefined && rows.length === 0 && <div className="atlas-project-empty"><GitFork size={21} aria-hidden="true" />

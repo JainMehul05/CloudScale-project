@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const dependencies = vi.hoisted(() => ({ auth: vi.fn(), deployment: vi.fn(), history: vi.fn(), subscribe: vi.fn() }));
-vi.mock("@/lib/auth", () => ({ auth: dependencies.auth }));
+vi.mock("@/lib/auth-session", () => ({ auth: dependencies.auth }));
 vi.mock("@/lib/prisma", () => ({ prisma: {
   deployment: { findUnique: dependencies.deployment }, deploymentLog: { findMany: dependencies.history },
 } }));

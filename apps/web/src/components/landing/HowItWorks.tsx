@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, useInView } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   GitBranch,
   ArrowRight,
@@ -15,7 +15,7 @@ import {
   Globe,
 } from "lucide-react";
 import { cn } from "@/lib/design-system";
-import { useScrollReveal, scrollVariants } from "@/hooks/useScrollReveal";
+import { useScrollReveal } from "@/hooks/useScrollReveal";
 
 const STEPS = [
   {

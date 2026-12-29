@@ -12,15 +12,28 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const traceparent = /^00-[a-f0-9]{32}-[a-f0-9]{16}-0[01]$/;
 const buckets = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600];
 
+const protectedEnvironmentNames = [
+  'DATABASE_URL', 'REDIS_PASSWORD', 'CLOUDSCALE_DB_PASSWORD', 'NEXTAUTH_SECRET', 'AUTH_SECRET', 'AUTH_OTP_SECRET',
+  'CLERK_SECRET_KEY', 'CLERK_WEBHOOK_SIGNING_SECRET',
+  'ENV_ENCRYPTION_KEY', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_WEBHOOK_SECRET',
+  'GITHUB_OAUTH_CLIENT_SECRET', 'AUTH_GITHUB_SECRET', 'GOOGLE_CLIENT_SECRET', 'AUTH_GOOGLE_SECRET',
+  'CLOUDSCALE_METRICS_TOKEN', 'VERIFICATION_MAIL_API_KEY', 'RESEND_API_KEY',
+];
+
 function redactText(input, values = []) {
-  let text = String(input).slice(0, 65536).replace(/\0/g, '');
-  for (const value of values) {
-    if (typeof value === 'string' && value.length >= 4) text = text.replaceAll(value, '[redacted]');
+  let text = String(input);
+  if (text.length > 65536) return '[oversized record omitted]';
+  text = text.replace(/\0/g, '');
+  const secrets = [...values, ...protectedEnvironmentNames.map(name => process.env[name])]
+    .filter(value => typeof value === 'string' && value.length >= 4)
+    .sort((a, b) => b.length - a.length);
+  for (const value of new Set(secrets)) {
+    text = text.replaceAll(value, '[redacted]');
   }
   return text
     .replace(/-----BEGIN [^-\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\n]*PRIVATE KEY-----|$)/gi, '[redacted private key]')
     .replace(/\b(?:postgres(?:ql)?|rediss?|mysql|https?):\/\/[^\s/@]+(?::[^\s/@]*)?@/gi, '[redacted credentials]@')
-    .replace(/\b(?:github_pat_[\w]+|gh[pousr]_[\w]+|(?:AKIA|ASIA)[0-9A-Z]{16})\b/g, '[redacted token]')
+    .replace(/\b(?:github_pat_[\w]+|gh[pousr]_[\w]+|sk_(?:test|live)_[\w-]+|whsec_[\w+/=-]+|(?:AKIA|ASIA)[0-9A-Z]{16})\b/g, '[redacted token]')
     .replace(/\b(?:authorization|set-cookie|cookie)\s*:\s*[^\r\n]+/gi, '[redacted header]')
     .replace(/\b(?:bearer|basic)\s+[\w~+/=.-]+/gi, '[redacted authorization]')
     .replace(/((?:["']?[\w.-]*(?:password|secret|token|api[_-]?key|private[_-]?key|credential|database[_-]?url)[\w.-]*["']?)\s*[=:]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi, '$1[redacted]')

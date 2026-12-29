@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ActivityFeed } from "@/components/cloudscale/ActivityFeed";
 import { useToast } from "@/components/cloudscale/ToastProvider";
+import { useAuthMode } from "@/components/auth/AuthModeContext";
 import { cn, componentStyles } from "@/lib/design-system";
 
 interface ProjectData {
@@ -92,9 +93,9 @@ function EmptyState({ icon: Icon, title, description, actionLabel, onAction, var
         animate={{ scale: 1 }}
         transition={{ type: "spring", stiffness: 200, delay: 0.1 }}
         className="w-10 h-10 mx-auto mb-2 rounded-xl flex items-center justify-center border border-white/10"
-        style={{ background: "linear-gradient(135deg, rgba(59,130,246,0.15) 0%, rgba(6,182,212,0.1) 100%)" }}
+        style={{ background: "linear-gradient(135deg, rgba(229,207,170,0.16) 0%, rgba(190,155,95,0.08) 100%)" }}
       >
-        <Icon className="w-5 h-5 text-blue-400" />
+        <Icon className="w-5 h-5 text-[#e5cfaa]" />
       </motion.div>
       <motion.h3
         initial={{ y: 10 }}
@@ -116,7 +117,7 @@ function EmptyState({ icon: Icon, title, description, actionLabel, onAction, var
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
         onClick={onAction}
-        className="inline-flex items-center gap-2 bg-gradient-to-b from-blue-500 to-cyan-600 hover:from-blue-400 hover:to-cyan-500 text-white px-4 py-2 rounded-xl text-sm font-semibold shadow-[0_0_24px_-6px_rgba(59,130,246,0.4)] transition-all duration-200"
+        className="inline-flex items-center gap-2 bg-gradient-to-b from-[#f8e7c7] to-[#d4b078] hover:brightness-105 text-[#1d170f] px-4 py-2 rounded-xl text-sm font-semibold border border-[#fff7e4]/50 transition-[filter,transform] duration-200 cursor-pointer"
       >
         <Plus className="w-4 h-4" />
         {actionLabel}
@@ -150,6 +151,22 @@ export default function DashboardPage() {
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const router = useRouter();
   const { addToast } = useToast();
+  const { managedIdentity } = useAuthMode();
+  const [sessionError, setSessionError] = useState(false);
+
+  const handleUnauthorized = useCallback(() => {
+    if (!mountedRef.current) return;
+    if (managedIdentity) {
+      // Never bounce back to /auth/signin while Clerk may still hold an active session.
+      setSessionError(true);
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+      return;
+    }
+    router.push("/auth/signin?callbackUrl=/dashboard");
+  }, [managedIdentity, router]);
 
   const fetchProjects = useCallback(async () => {
     if (!mountedRef.current) return;
@@ -167,7 +184,7 @@ export default function DashboardPage() {
       });
       if (!res.ok) {
         if (res.status === 401) {
-          if (mountedRef.current) router.push("/auth/signin?callbackUrl=/dashboard");
+          handleUnauthorized();
           return;
         }
         throw new Error("Failed to fetch projects");
@@ -186,7 +203,7 @@ export default function DashboardPage() {
         setIsLoading(false);
       }
     }
-  }, [addToast, router]);
+  }, [addToast, handleUnauthorized]);
 
   const fetchRecentDeployments = useCallback(async () => {
     if (!mountedRef.current) return;
@@ -195,7 +212,7 @@ export default function DashboardPage() {
       const res = await fetch("/api/deployments", { cache: "no-store" });
       if (!res.ok) {
         if (res.status === 401) {
-          if (mountedRef.current) router.push("/auth/signin?callbackUrl=/dashboard");
+          handleUnauthorized();
           return;
         }
         throw new Error("Failed to fetch deployments");
@@ -216,7 +233,7 @@ export default function DashboardPage() {
         setIsDeploymentsLoading(false);
       }
     }
-  }, [router]);
+  }, [handleUnauthorized]);
 
   const fetchStats = useCallback(async () => {
     if (!mountedRef.current) return;
@@ -225,7 +242,7 @@ export default function DashboardPage() {
       const res = await fetch("/api/projects/stats", { cache: "no-store" });
       if (!res.ok) {
         if (res.status === 401) {
-          if (mountedRef.current) router.push("/auth/signin?callbackUrl=/dashboard");
+          handleUnauthorized();
           return;
         }
         throw new Error("Failed to fetch stats");
@@ -242,7 +259,7 @@ export default function DashboardPage() {
         setIsStatsLoading(false);
       }
     }
-  }, [router]);
+  }, [handleUnauthorized]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -339,6 +356,12 @@ export default function DashboardPage() {
     >
       <Dialog open={isDeployModalOpen} onOpenChange={setIsDeployModalOpen}>
       <div className="space-y-8">
+        {sessionError && (
+          <div role="alert" className="workspace-ledger-message">
+            <span>Could not verify your workspace session. Reload to retry or sign out from the Account menu.</span>
+            <button type="button" onClick={() => window.location.reload()}>Reload</button>
+          </div>
+        )}
         <section className="workspace-overview" aria-labelledby="overview-heading">
           <div className="workspace-overview-heading">
             <div><h2 id="overview-heading">Deployment overview</h2><p>Review current workloads and deployment outcomes.</p></div>
@@ -465,7 +488,7 @@ export default function DashboardPage() {
                         placeholder="https://github.com/owner/repository"
                         value={formData.repository}
                         onChange={(e) => setFormData({ ...formData, repository: e.target.value })}
-                        className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
+                        className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-[#e5cfaa]/50 focus:border-[#e5cfaa]/60 transition-colors"
                       />
                     </div>
 
@@ -479,7 +502,7 @@ export default function DashboardPage() {
                           placeholder="my-awesome-app"
                           value={formData.name}
                           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                          className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
+                          className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-[#e5cfaa]/50 focus:border-[#e5cfaa]/60 transition-colors"
                         />
                       </div>
                       <div>
@@ -488,7 +511,7 @@ export default function DashboardPage() {
                           id="overview-framework"
                           value={formData.framework}
                           onChange={(e) => setFormData({ ...formData, framework: e.target.value })}
-                          className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all appearance-none"
+                          className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#e5cfaa]/50 focus:border-[#e5cfaa]/60 transition-colors appearance-none"
                         >
                           <option>Next.js</option>
                           <option>Node.js</option>
@@ -507,7 +530,7 @@ export default function DashboardPage() {
                         type="text"
                         value={formData.branch}
                         onChange={(e) => setFormData({ ...formData, branch: e.target.value })}
-                        className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
+                        className="w-full bg-[#171613] border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#e5cfaa]/50 focus:border-[#e5cfaa]/60 transition-colors"
                       />
                     </div>
                   </div>

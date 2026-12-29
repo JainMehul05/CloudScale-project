@@ -2,7 +2,7 @@ import { observeRoute } from "@/lib/telemetry";
 import { ActivityAction, createActivityLog } from "@/lib/activity";
 import { Environment } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { enqueueDeployment } from "@/lib/deployment-queue";
 

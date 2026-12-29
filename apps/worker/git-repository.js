@@ -5,6 +5,21 @@ const { promisify } = require('node:util');
 const execGit = promisify(execFile);
 const shaPattern = /^[a-f0-9]{40}$/;
 
+function withGitConfig(baseEnv, entries, { enforceHttpsProtocol = false } = {}) {
+  const rawCount = Number(baseEnv.GIT_CONFIG_COUNT ?? 0);
+  const start = Number.isInteger(rawCount) && rawCount > 0 ? rawCount : 0;
+  const next = {
+    ...baseEnv,
+    ...(enforceHttpsProtocol ? { GIT_ALLOW_PROTOCOL: baseEnv.GIT_ALLOW_PROTOCOL || 'https' } : {}),
+    GIT_CONFIG_COUNT: String(start + entries.length),
+  };
+  entries.forEach(([key, value], offset) => {
+    next[`GIT_CONFIG_KEY_${start + offset}`] = key;
+    next[`GIT_CONFIG_VALUE_${start + offset}`] = value;
+  });
+  return next;
+}
+
 async function git(args, cwd, env = process.env) {
   try {
     const { stdout } = await execGit('git', args, {
@@ -21,7 +36,11 @@ async function git(args, cwd, env = process.env) {
 
 async function cloneRepository({ url, directory, branch, commit, token }) {
   if (!commit) {
-    await git(['clone', '--branch', branch, '--single-branch', '--', url, directory]);
+    const cloneEnv = withGitConfig(process.env, [
+      ['http.followRedirects', 'false'],
+      ['credential.helper', ''],
+    ], { enforceHttpsProtocol: true });
+    await git(['clone', '--branch', branch, '--single-branch', '--', url, directory], undefined, cloneEnv);
     return;
   }
 
@@ -29,16 +48,11 @@ async function cloneRepository({ url, directory, branch, commit, token }) {
   await mkdir(directory, { recursive: true });
   await git(['init', '--quiet'], directory);
   const authorization = Buffer.from(`x-access-token:${token}`).toString('base64');
-  const env = {
-    ...process.env,
-    GIT_CONFIG_COUNT: '3',
-    GIT_CONFIG_KEY_0: 'http.https://github.com/.extraHeader',
-    GIT_CONFIG_VALUE_0: `Authorization: Basic ${authorization}`,
-    GIT_CONFIG_KEY_1: 'http.followRedirects',
-    GIT_CONFIG_VALUE_1: 'false',
-    GIT_CONFIG_KEY_2: 'credential.helper',
-    GIT_CONFIG_VALUE_2: '',
-  };
+  const env = withGitConfig(process.env, [
+    ['http.https://github.com/.extraHeader', `Authorization: Basic ${authorization}`],
+    ['http.followRedirects', 'false'],
+    ['credential.helper', ''],
+  ]);
   await git(['fetch', '--no-tags', '--depth=1', '--', url, commit], directory, env);
   await git(['checkout', '--detach', commit], directory);
   if (await git(['rev-parse', 'HEAD'], directory) !== commit) {

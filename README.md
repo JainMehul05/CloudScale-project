@@ -77,13 +77,13 @@ Six synchronized WebGL2 chapters (`Connect` → `Build` → `Deploy` → `Observ
 | --- | --- | --- |
 | **1 — Foundation** | Next.js 16 + React 19 + TS monorepo, PostgreSQL 16, Prisma migrations, Redis, BullMQ, Docker Compose | Verified locally |
 | **2 — Deployment Engine** | Exact Git SHA checkout, Dockerfile detection, build isolation, SSE logs, health checks, failure persistence | Verified locally |
-| **3 — Lifecycle** | Start, stop, restart, delete, history, database-to-queue recovery, worker restart convergence | Verified locally |
-| **4 — Auth & Multi-Tenancy** | NextAuth credentials, email verification, session revocation, ownership checks, AES-256-GCM env vars | Verified locally |
-| **5 — GitHub CI/CD & Previews** | GitHub App discovery, signed webhooks, exact SHA deploys, PR previews, fork denial, disconnect | Verified with local GitHub fixture (live GitHub App pending external setup) |
-| **6A — Terraform (AWS)** | VPC, single-node EC2, IAM, SSM, IMDSv2, encryption, offline-tested policies (`8/8` tests) | Offline verified |
-| **6B — AWS Provisioning** | Production deployment runbook & bootstrap/release scripts | Prepared (no billable AWS resources created) |
-| **7 — Observability** | Metrics, correlated traces, Loki/Tempo/Prometheus/Alertmanager/Grafana overlay, tenant monitoring UI | Browser + config verified (full alert-firing suite run in prior Phase 7 audit) |
-| **8 — Local AI Copilot** | Ollama (`qwen3` + `all-minilm`), `pgvector`, evidence citations, single-use human-approved rollbacks | Verified locally with real models & pgvector `0.8.7` |
+| **3 — Lifecycle** | Start, stop, restart, cancel, delete, history, database-to-queue recovery, worker restart convergence (via `lifecycle-queue` without web Docker socket) | Verified locally |
+| **4 — Auth & Multi-Tenancy** | Clerk-managed auth (`@clerk/nextjs` 7.15: GitHub, Google, Email+Password, Email OTP, recovery), Svix webhook sync, internal UUID mapping, anti-takeover tombstones, explicit legacy Auth.js rollback-only, AES-256-GCM env vars | Verified live (Google OAuth, Email OTP, JIT provisioning, anti-takeover) + isolated Core suite |
+| **5 — GitHub CI/CD & Previews** | GitHub App discovery, signed webhooks, exact SHA deploys, PR previews, fork denial, disconnect | Verified locally (`Test-Phase4.ps1 -Suite Phase5` PASS; live GitHub App requires external HTTPS endpoint & credentials) |
+| **6A — Terraform (AWS)** | VPC, single-node EC2, IAM, SSM, IMDSv2, encryption, offline-tested policies (`8/8` tests) | Offline verified (`fmt`, `init -backend=false`, `validate`, `8/8` tests PASS) |
+| **6B — AWS Provisioning** | Production deployment runbook & bootstrap/release scripts | Prepared / deferred (no billable AWS resources created) |
+| **7 — Observability** | Metrics, correlated traces, Loki/Tempo/Prometheus/Alertmanager/Grafana overlay, tenant monitoring UI, alert firing & resolved webhooks | Verified locally (`Test-Phase4.ps1 -Suite Phase7` PASS + all config validators PASS) |
+| **8 — Local AI Copilot** | Ollama (`qwen3` + `all-minilm`), `pgvector`, evidence citations, single-use human-approved rollbacks | Verified locally (`Test-Phase8Database.cjs` PASS, Copilot action lifecycle PASS in Phase 5; live Ollama daemon tested offline/cached on `D:`) |
 
 ---
 
@@ -95,8 +95,8 @@ flowchart LR
   GH["GitHub App Webhooks"] -->|HMAC-verified POST| Web
   Web -->|Auth, projects, deployments, logs| PG["PostgreSQL 16 (+ optional pgvector)"]
   Web -->|Enqueue jobs| Redis["Redis 7 (BullMQ + Pub/Sub)"]
-  Redis -->|deployment-queue| Worker["apps/worker (Node.js + Dockerode)"]
-  Worker -->|Clone exact SHA & build| Docker["Docker Engine (Hardened Workloads)"]
+  Redis -->|deployment-queue & lifecycle-queue| Worker["apps/worker (Node.js + Dockerode)"]
+  Worker -->|Clone exact SHA, build & lifecycle| Docker["Docker Engine (Hardened Workloads)"]
   Worker -->|Stream logs & status| Redis
   Redis -->|SSE logs:deploymentId| Web
   Web -->|Optional local inference| Ollama["Ollama (qwen3 + all-minilm)"]
@@ -111,7 +111,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed Mermaid diagrams c
 ## Tech Stack
 
 - **Frontend:** Next.js 16.5 (App Router, Webpack), React 19.2, TypeScript 5.9, Tailwind CSS 4, Base UI, Framer Motion, Recharts, Lucide, native WebGL2 + Canvas 2D, local licensed `Instrument Sans` / `IBM Plex Mono` / `Space Grotesk` (`OFL`).
-- **Backend & Worker:** Node.js 24, NextAuth v5 beta, Prisma ORM 6.19, PostgreSQL 16 (`pgvector` 0.8.7 optional), Redis 7, BullMQ 6, Dockerode 5, Zod 4, Pino, OpenTelemetry, `prom-client`.
+- **Backend & Worker:** Node.js 24, Clerk Auth (`@clerk/nextjs` 7.15.3 default; legacy NextAuth v5 beta rollback-only), Prisma ORM 6.19, PostgreSQL 16 (`pgvector` 0.8.7 optional), Redis 7, BullMQ 6, Dockerode 5 (worker only), Zod 4, Pino, OpenTelemetry, `prom-client`.
 - **AI / Infrastructure:** Ollama (`qwen3:4b-instruct-2507-q4_K_M`, `all-minilm:22m`), Terraform 1.13.5, Docker Compose, GitHub Actions, Prometheus, Alertmanager, Grafana, Loki, Tempo.
 
 ---
@@ -162,7 +162,7 @@ npm ci
 Copy-Item .env.example .env
 ```
 
-Set strong values for `NEXTAUTH_SECRET`, `NEXTAUTH_URL` (`http://localhost:3000`), `ENV_ENCRYPTION_KEY` (32+ chars, shared between web and worker), `DATABASE_URL`, and `REDIS_HOST`/`REDIS_PORT` in `.env`. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for optional mail, proxy IP header, GitHub App, and Copilot settings.
+Set `CLOUDSCALE_AUTH_PROVIDER="clerk"`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` (and optional `CLERK_WEBHOOK_SIGNING_SECRET` when exposing HTTPS webhooks), plus `ENV_ENCRYPTION_KEY` (32+ chars, shared between web and worker), `DATABASE_URL`, and `REDIS_HOST`/`REDIS_PORT` in `.env`. See [docs/CLERK_SETUP.md](docs/CLERK_SETUP.md) and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for optional mail, proxy IP header, GitHub App, and Copilot settings.
 
 ### 2. Start infrastructure & apply migrations
 
@@ -179,7 +179,7 @@ docker compose up -d --build web worker
 ```
 
 Open **`http://localhost:3000`** (health check: `http://localhost:3000/api/health`).
-Auth aliases supported: `/login` → `/auth/signin`, `/signup` & `/register` → `/auth/register`, `/auth/verify` → `/auth/verify-email`.
+Clerk routes: `/auth/clerk/sign-in`, `/auth/clerk/sign-up`, `/dashboard/account`. Auth aliases (`/login`, `/signup`, `/register`, `/auth/signin`, `/auth/register`) redirect seamlessly in Clerk mode.
 
 ---
 
@@ -192,13 +192,16 @@ npm test
 node scripts/Test-Phase8Database.cjs
 .\scripts\Test-Phase4.ps1 -Suite Core
 .\scripts\Test-Phase4.ps1 -Suite Phase5
-.\scripts\Test-Phase4.ps1 -Suite Phase7Browser
+.\scripts\Test-Phase4.ps1 -Suite Phase7
 ```
 
-Latest verified **Field Station** lab benchmarks (3× Desktop + 3× Mobile Lighthouse on local `cloudscale_web` container):
-- **Desktop:** `100` Perf · `100` A11y · `100` BP · `100` SEO · LCP `595–603 ms` · TBT `4–8 ms` · CLS `0.0055`
-- **Mobile:** `99` Perf · `100` A11y · `100` BP · `100` SEO · LCP `2124–2141 ms` · TBT `49–59 ms` · CLS `0.0019`
-- **Public QA (`test-living-public.cjs`):** Edge + Firefox, **0 failures**, **0 axe violations** across 11 viewports (`320×568`–`1920×1080`).
+Latest verified test results (`2026-12-29`, see [docs/FINAL_COMPLETE_TEST_REPORT.md](docs/FINAL_COMPLETE_TEST_REPORT.md)):
+- **Unit & policy suites:** `apps/web` `tsc --noEmit` **0 errors** · `eslint` **0/0** · `33/33` files / `188/188` Vitest · `apps/worker` `9/9` files / `49/49` Vitest · `npm audit` **0 vulnerabilities** · `check-compose.sh` **PASS**.
+- **Isolated Docker E2E suites:** `Core` (Phases 2–4) **PASS** · `Phase5` (GitHub CI/CD, PR previews & Copilot actions) **PASS** · `Phase7` (live Prometheus, Grafana, Loki, Tempo, alert firing/resolved webhooks, DB/collector outages, browser QA) **PASS**.
+- **Phase 6A Terraform 1.13.5:** `fmt`, `init -backend=false`, `validate`, **`8/8` tests PASS**.
+- **Phase 8 DB:** `Test-Phase8Database.cjs` (`pgvector` `0.8.7`, migration replay, rollback, `pg_dump`/`pg_restore`) **PASS**.
+- **Live Clerk auth:** Google OAuth, Email OTP (`email_code`), JIT provisioning, anti-takeover collision protection, and server/client loop guard verified live on `cloudscale_postgres` (`21` users, `10` projects, `1` deployment).
+- **UI/UX & A11y:** Edge `1440×900`, `1917×932`, `390×844` — **0 console/page errors**, **0 horizontal overflow**, **0 axe-core WCAG 2.2 AA violations** on `/` and `/auth/clerk/sign-in`, WebGL2 `canvasState: "ready"`.
 
 See [docs/TESTING.md](docs/TESTING.md) and [docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md](docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md) for full commands, results, and lab vs. field caveats.
 
@@ -215,6 +218,8 @@ See [docs/TESTING.md](docs/TESTING.md) and [docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.
 | [docs/SECURITY.md](docs/SECURITY.md) | Security boundaries, redaction, threat mitigations & advisories |
 | [docs/GENAI-COPILOT.md](docs/GENAI-COPILOT.md) | Ollama, Qwen3, pgvector & human-approval setup |
 | [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) | Terraform Phase 6A/6B design & validation |
+| [docs/FINAL_COMPLETE_TEST_REPORT.md](docs/FINAL_COMPLETE_TEST_REPORT.md) | Complete Phase 1–8 test matrix, bugs fixed & UI/UX report |
+| [docs/CLERK_SETUP.md](docs/CLERK_SETUP.md) | Clerk auth configuration, webhooks & cutover checklist |
 | [docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md](docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md) | Complete Field Station audit & requirement matrix |
 | [docs/frontend-redesign.md](docs/frontend-redesign.md) | Four-generation frontend evolution history |
 
@@ -223,9 +228,9 @@ See [docs/TESTING.md](docs/TESTING.md) and [docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.
 ## Known Limitations
 
 - **Live external integrations:** Live GitHub App webhook testing, hosted AWS EC2 provisioning (Phase 6B), and production alert receivers require external credentials and remain unprovisioned.
-- **Browser/perf notes:** Real Safari / physical mobile devices were not tested locally (Edge + Firefox emulation only). Firefox headless rapid programmatic scroll P95 was `145.82 ms` (median `6.94 ms`).
-- **Dependency advisories:** `npm audit --omit=dev` currently reports 4 transitive advisories (`es-toolkit`, `semver`, `cron-parser` via `bullmq`); tracked in [docs/SECURITY.md](docs/SECURITY.md).
-- **Docker daemon access:** The worker mounts the Docker socket for building/running workloads — see [docs/SECURITY.md](docs/SECURITY.md) for production hardening notes.
+- **Browser/perf notes:** Real Safari / physical mobile devices were not tested locally (Edge + Firefox emulation only). Edge scrolls smoothly (`13.9 ms` wheel P95 / `7.1 ms` rapid P95); Firefox headless software WebGL2 stalls periodically (`236.1 ms` wheel / `152.78 ms` rapid P95, `6.94 ms` median).
+- **Dependency audit:** `npm audit` and `npm audit --omit=dev` both report **0 vulnerabilities** (`bullmq@6.9.6`, `cron-parser@5.11.0`, `es-toolkit@1.54.0`, `semver@6.3.2`/`7.8.6`).
+- **Docker daemon isolation:** `cloudscale_web` has **no Docker socket mount** and **no `dockerode` dependency** — `stop`/`delete` delegate via BullMQ `lifecycle-queue`. However, `cloudscale_worker` still mounts `/var/run/docker.sock` to build and run workloads; do **not** expose CloudScale publicly for untrusted multi-tenant builds until builds run on an isolated builder host/rootless BuildKit/sandbox. See [docs/SECURITY.md](docs/SECURITY.md).
 
 ---
 

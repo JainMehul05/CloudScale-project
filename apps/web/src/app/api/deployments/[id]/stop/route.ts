@@ -1,10 +1,8 @@
 import { observeRoute } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
-import Docker from "dockerode";
-
-const docker = new Docker();
+import { LifecycleQueueError, requestContainerLifecycle } from "@/lib/lifecycle-queue";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +15,7 @@ async function checkDeploymentOwnership(deploymentId: string, userId: string) {
 }
 
 async function handlePOST(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -45,56 +43,53 @@ async function handlePOST(
       );
     }
 
-    if (deployment.containerId) try {
-      const container = docker.getContainer(deployment.containerId);
-      const inspected = await container.inspect();
-      if (inspected.Config.Labels?.["cloudscale.deploymentId"] !== deploymentId ||
-          inspected.Config.Labels?.["cloudscale.projectId"] !== deployment.projectId) {
-        return NextResponse.json({ error: "Container ownership could not be verified." }, { status: 409 });
+    if (!deployment.containerId) {
+      const result = await prisma.deployment.updateMany({
+        where: { id: deploymentId, status: "RUNNING", containerId: null, retirementReason: null },
+        data: {
+          status: "STOPPED",
+          completedAt: new Date(),
+          containerId: null,
+          containerName: null,
+          containerPort: null,
+          liveUrl: null,
+          deploymentUrl: null,
+        },
+      });
+      if (result.count || (await checkDeploymentOwnership(deploymentId, session.user.id))?.status === "STOPPED") {
+        return success();
       }
-      if (inspected.State.Running) {
-        try {
-          await container.stop({ t: 10 });
-        } catch (error) {
-          // Another stop can finish between inspection and the Docker request.
-          if (!(error && typeof error === "object" && "statusCode" in error && error.statusCode === 304)) throw error;
-        }
-      }
-      try {
-        await container.remove({ force: true });
-      } catch (error) {
-        if (!(error && typeof error === "object" && "statusCode" in error && error.statusCode === 409)) throw error;
-        // A concurrent request may already be removing this exact container.
-        const deadline = Date.now() + 5000;
-        while (Date.now() < deadline) {
-          await container.inspect(); // A 404 is handled by the outer catch.
-          await new Promise(resolve => setTimeout(resolve, 100));
-        }
-        throw error;
-      }
-    } catch (dockerError) {
-      if (!(dockerError && typeof dockerError === "object" && "statusCode" in dockerError && dockerError.statusCode === 404)) {
-        throw dockerError;
-      }
+      return NextResponse.json({ error: "Deployment changed while stopping." }, { status: 409 });
     }
 
-    const result = await prisma.deployment.updateMany({
-      where: { id: deploymentId, status: "RUNNING", containerId: deployment.containerId, retirementReason: null },
-      data: { 
-        status: "STOPPED",
-        containerId: null,
-        containerName: null,
-        containerPort: null,
-        liveUrl: null,
-        deploymentUrl: null,
-      },
+    const outcome = await requestContainerLifecycle({
+      action: "stop",
+      deploymentId,
+      projectId: deployment.projectId,
+      containerId: deployment.containerId,
     });
 
-    if (result.count || (await checkDeploymentOwnership(deploymentId, session.user.id))?.status === "STOPPED") {
+    if (outcome.ok) {
       return success();
     }
-    return NextResponse.json({ error: "Deployment changed while stopping." }, { status: 409 });
+    return NextResponse.json({ error: outcome.error }, { status: outcome.status });
   } catch (error: unknown) {
+    if (error instanceof LifecycleQueueError) {
+      if (error.code === "timeout") {
+        const { id: deploymentId } = await params;
+        const latest = await prisma.deployment.findUnique({
+          where: { id: deploymentId },
+          select: { status: true },
+        }).catch(() => null);
+        if (latest?.status === "STOPPED") {
+          return NextResponse.json({ success: true, message: "Deployment stopped successfully" });
+        }
+      }
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.code === "unavailable" || error.code === "timeout" ? 503 : 500 }
+      );
+    }
     console.error("Error stopping deployment:", error);
     return NextResponse.json(
       { error: "Failed to stop deployment" },

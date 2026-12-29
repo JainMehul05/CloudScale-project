@@ -12,6 +12,17 @@
 		reverse_proxy web:3000
 	}
 
+	@clerk_webhook {
+		method POST
+		path /api/webhooks/clerk
+	}
+	handle @clerk_webhook {
+		request_body {
+			max_size 1MiB
+		}
+		reverse_proxy web:3000
+	}
+
 	@operator remote_ip {$CLOUDSCALE_OPERATOR_CIDRS}
 	handle @operator {
 		reverse_proxy web:3000

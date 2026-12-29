@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { monitoringLogs, parseFilters } from "@/lib/monitoring";
 import { observeRoute } from "@/lib/telemetry";
 

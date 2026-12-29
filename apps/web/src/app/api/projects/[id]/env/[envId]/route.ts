@@ -1,6 +1,6 @@
 import { observeRoute } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { encrypt, serializeEncrypted } from "@/lib/encryption";
 

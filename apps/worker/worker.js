@@ -2,7 +2,8 @@ require("dotenv").config();
 
 const { Worker, Queue } = require('bullmq');
 const axios = require('axios');
-const Docker = require('dockerode');
+const { createDockerClient } = require('./docker-client');
+const { startLifecycleWorker } = require('./lifecycle-worker');
 const { PrismaClient } = require('@prisma/client');
 const { cloneRepository } = require('./git-repository');
 const fs = require('fs-extra');
@@ -13,12 +14,13 @@ const Redis = require('ioredis');
 const { createDecipheriv, scrypt } = require('node:crypto');
 const deriveKey = require('node:util').promisify(scrypt);
 const { removeExpiredContainer } = require('./cleanup-container');
-const { followBuild } = require('./docker-build');
+const { createBuildExecutor } = require('./isolated-builder');
 const { processDeliveries, reportStatuses } = require('./github-deployments');
 const { grantedInstallations, installationToken, repositoryPath } = require('../../packages/github.cjs');
 const telemetry = require('../../packages/observability.cjs');
 const { startWorkerMetrics } = require('./worker-metrics');
 const { startSamples } = require('./workload-samples');
+const { startDeploymentNotifications } = require('./deployment-notifications');
 telemetry.setup('worker');
 
 const workloadNetwork = process.env.CLOUDSCALE_WORKLOAD_NETWORK;
@@ -27,8 +29,10 @@ const testRun = process.env.CLOUDSCALE_TEST_RUN;
 
 const prisma = new PrismaClient();
 
-const dockerHost = process.env.DOCKER_HOST || 'unix:///var/run/docker.sock';
-const docker = new Docker({ socketPath: dockerHost.replace('unix://', '') });
+const docker = createDockerClient();
+const builder = createBuildExecutor(docker);
+console.log(`[Builder] Execution mode: ${builder.mode}`);
+if (builder.mode === 'trusted-local') console.warn('[Builder] Trusted development builds share the runtime Docker daemon.');
 
 const redisHost = process.env.REDIS_HOST || 'localhost';
 const redisPort = parseInt(process.env.REDIS_PORT || '6379', 10);
@@ -701,7 +705,7 @@ const worker = new Worker(
         await telemetry.operation('docker.build', async () => {
           const tarStream = await createTarStream(buildContext);
 
-          const buildStream = await docker.buildImage(tarStream, {
+          await builder.build(tarStream, {
             t: imageTag,
             dockerfile,
             ...(testRun && { labels: JSON.stringify({
@@ -709,9 +713,7 @@ const worker = new Worker(
               'cloudscale.deploymentId': deploymentId,
               'cloudscale.projectId': projectId,
             }) }),
-          });
-
-          await followBuild(docker.modem, buildStream, (event) => {
+          }, (event) => {
             const message = event.stream?.trim() || event.status || event.error;
             if (!message) return;
             buildLogs = (buildLogs + cleanLogs(message) + '\n').slice(-100000);
@@ -772,9 +774,11 @@ const worker = new Worker(
         container = await docker.createContainer({
           Image: imageTag,
           HostConfig: {
-            ...(workloadNetwork && { NetworkMode: workloadNetwork }),
+            Privileged: false,
+            LogConfig: { Type: 'json-file', Config: { 'max-size': '10m', 'max-file': '3' } },
+            NetworkMode: workloadNetwork || 'bridge',
             PortBindings: {
-              [portKey]: [{ HostPort: (dynamicPorts || source) ? '' : String(assignedPort), HostIp: workloadNetwork ? '127.0.0.1' : '0.0.0.0' }],
+              [portKey]: [{ HostPort: (dynamicPorts || source) ? '' : String(assignedPort), HostIp: '127.0.0.1' }],
             },
 
             Memory: (settings?.memoryMb || 512) * 1024 * 1024,
@@ -794,15 +798,15 @@ const worker = new Worker(
             ReadonlyRootfs: true,
 
             Tmpfs: {
-              "/tmp": "rw,noexec,nosuid,size=64m",
-              "/var/cache/nginx": "rw,size=64m",
-              "/var/run": "rw,size=16m",
-              "/var/lib/nginx": "rw,size=32m",
-              "/var/cache/nginx/client_temp": "rw,size=16m",
-              "/var/cache/nginx/proxy_temp": "rw,size=16m",
-              "/var/cache/nginx/fastcgi_temp": "rw,size=16m",
-              "/var/cache/nginx/uwsgi_temp": "rw,size=16m",
-              "/var/cache/nginx/scgi_temp": "rw,size=16m"
+              "/tmp": "rw,noexec,nosuid,nodev,size=64m",
+              "/var/cache/nginx": "rw,noexec,nosuid,nodev,size=64m",
+              "/var/run": "rw,noexec,nosuid,nodev,size=16m",
+              "/var/lib/nginx": "rw,noexec,nosuid,nodev,size=32m",
+              "/var/cache/nginx/client_temp": "rw,noexec,nosuid,nodev,size=16m",
+              "/var/cache/nginx/proxy_temp": "rw,noexec,nosuid,nodev,size=16m",
+              "/var/cache/nginx/fastcgi_temp": "rw,noexec,nosuid,nodev,size=16m",
+              "/var/cache/nginx/uwsgi_temp": "rw,noexec,nosuid,nodev,size=16m",
+              "/var/cache/nginx/scgi_temp": "rw,noexec,nosuid,nodev,size=16m"
             },
 
             CapDrop: ['ALL'],
@@ -1063,6 +1067,15 @@ function scheduleRecovery() {
 }
 scheduleRecovery();
 const stopSamples = startSamples({ prisma, docker, redis, testRun, telemetry });
+const stopNotifications = startDeploymentNotifications(prisma);
+const lifecycleWorker = startLifecycleWorker({
+  prisma,
+  docker,
+  redisConnection,
+  deploymentsDir,
+  testRun,
+  telemetry,
+});
 
 worker.on('completed', (job, returnvalue) => {
   telemetry.metrics()?.jobs.inc({ event: 'completed' });
@@ -1096,12 +1109,14 @@ const gracefulShutdown = async (signal) => {
   console.log(`\n🛑 Received ${signal}. Shutting down gracefully...`);
   stopping = true;
   stopSamples();
+  await stopNotifications();
   metricsServer?.close();
   clearTimeout(recoveryTimer);
   clearTimeout(githubTimer);
   await recoveryTask;
   await githubTask;
   await recoveryQueue.close();
+  await lifecycleWorker.close();
   await worker.close();
   await redis.quit();
   await prisma.$disconnect();

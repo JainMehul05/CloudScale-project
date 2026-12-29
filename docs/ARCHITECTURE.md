@@ -22,8 +22,8 @@ flowchart TB
   Web -->|Rate limits & enqueue| Redis
   Web -->|Subscribe logs:id| Redis
   Web -->|Local RAG & inference| Ollama
-  Redis -->|deployment-queue| Worker
-  Worker -->|Clone exact SHA & build| Docker
+  Redis -->|deployment-queue & lifecycle-queue| Worker
+  Worker -->|Clone exact SHA, build & stop/delete| Docker
   Worker -->|Update status & logs| PG
   Worker -->|Publish logs:id| Redis
   Web -.->|Metrics / OTLP| Obs
@@ -42,20 +42,23 @@ sequenceDiagram
   participant D as Docker Engine
 
   Dev->>Web: Create project / trigger deployment
-  Web->>DB: Insert Deployment (PENDING)
+  Web->>DB: Insert Deployment (QUEUED)
   Web->>Q: Enqueue job on deployment-queue
   Q->>W: Deliver job {deploymentId, repoUrl, sha/branch, env}
-  W->>DB: Update status = BUILDING
+  W->>DB: VALIDATING -> CLONING -> DETECTING -> BUILDING -> STARTING -> HEALTH_CHECK
   W->>W: Validate URL & checkout exact Git SHA
   W->>W: Exclude .git, node_modules, .env* from context
   W->>D: Build image & start hardened container (512 MB, 0.5 CPU, ro rootfs)
   W->>D: Run HTTP readiness health check
   alt Health check passes
-    W->>DB: Update status = DEPLOYED / RUNNING + container metadata
+    W->>DB: Update status = RUNNING + container metadata
     W-->>Q: Publish log events (logs:deploymentId)
   else Build or health check fails
     W->>DB: Persist failure logs & status = FAILED (keep prior healthy container)
   end
+  Dev->>Web: Stop / Delete deployment
+  Web->>Q: Enqueue stop/delete on lifecycle-queue (no Docker socket in web)
+  Q->>W: Worker verifies labels, removes container/image, updates DB
   Q-->>Web: SSE stream to Logs Explorer & Deployment Details
 ```
 
@@ -63,7 +66,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  GH["GitHub Push / PR Event"] -->|X-Hub-Signature-256| WH["/api/webhooks/github"]
+  GH["GitHub Push / PR Event"] -->|X-Hub-Signature-256| WH["/api/github/webhook"]
   WH -->|Verify HMAC & deduplicate delivery ID| Check{"Authorized installation\n& non-fork PR?"}
   Check -->|No| Deny["Reject / Ignore safely"]
   Check -->|Yes| SHA["Pin exact commit SHA"]

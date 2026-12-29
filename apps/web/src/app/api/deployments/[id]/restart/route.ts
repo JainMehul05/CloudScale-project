@@ -1,6 +1,6 @@
 import { observeRoute } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { enqueueDeployment } from "@/lib/deployment-queue";
 import { requeueGitHubDeployment } from "@/lib/requeue-github-deployment";
@@ -33,16 +33,28 @@ async function handlePOST(
       return NextResponse.json({ error: "Deployment not found or access denied" }, { status: 404 });
     }
 
+    if (deployment.retirementReason) {
+      return NextResponse.json({ error: "Deployment cleanup is already scheduled." }, { status: 409 });
+    }
+    if (!["RUNNING", "FAILED", "STOPPED"].includes(deployment.status)) {
+      return NextResponse.json({ error: "Only running, failed or stopped deployments can be restarted." }, { status: 409 });
+    }
+
     if (deployment.commitSha) {
-      const next = ["RUNNING", "FAILED", "STOPPED"].includes(deployment.status)
-        ? await requeueGitHubDeployment(deployment)
-        : null;
+      const next = await requeueGitHubDeployment(deployment);
       return next
         ? NextResponse.json({ success: true, newDeploymentId: next.id }, { status: 202 })
         : NextResponse.json({ error: "This GitHub revision is no longer eligible to restart." }, { status: 409 });
     }
 
-    // Create a new deployment for the restart
+    // Resolve the owned project before creating another queued deployment.
+    const project = await prisma.project.findUnique({
+      where: { id: deployment.projectId, userId },
+    });
+    if (!project) {
+      return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    }
+
     const newDeployment = await prisma.deployment.create({
       data: {
         projectId: deployment.projectId,
@@ -50,15 +62,6 @@ async function handlePOST(
         environment: deployment.environment,
       },
     });
-
-    // Get project details
-    const project = await prisma.project.findUnique({
-      where: { id: deployment.projectId },
-    });
-
-    if (!project) {
-      return NextResponse.json({ error: "Project not found" }, { status: 404 });
-    }
 
     // Queue new deployment job
     await enqueueDeployment({

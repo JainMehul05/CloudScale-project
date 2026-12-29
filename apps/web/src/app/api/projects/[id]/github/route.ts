@@ -1,5 +1,5 @@
 import { observeRoute } from "@/lib/telemetry";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { parseGitHubSettings } from "@/lib/github-settings";
 import { GitHubError, github, grantedInstallations, idPattern, installationToken, repositoryPath } from "../../../../../../../../packages/github.cjs";

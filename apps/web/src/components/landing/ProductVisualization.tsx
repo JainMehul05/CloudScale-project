@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { motion, useInView, type Variants } from "framer-motion";
+import { motion, type Variants } from "framer-motion";
 import {
   Layers,
   Container,
@@ -11,14 +11,13 @@ import {
   Bot,
   Activity,
   GitBranch,
-  Globe,
   Server,
   Cpu,
   Database,
   Box,
 } from "lucide-react";
 import { cn } from "@/lib/design-system";
-import { useScrollReveal, scrollVariants } from "@/hooks/useScrollReveal";
+import { useScrollReveal } from "@/hooks/useScrollReveal";
 
 const fadeUp: Variants = {
   hidden: { opacity: 0, y: 24 },

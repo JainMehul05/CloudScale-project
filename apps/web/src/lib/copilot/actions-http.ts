@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { event } from "@/lib/telemetry";
 import { ActionError } from "./actions-policy";

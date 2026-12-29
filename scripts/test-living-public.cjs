@@ -377,13 +377,23 @@ async function publicJourney(browser, engine) {
     await waitForProgress(page, 0);
     await page.keyboard.press('PageDown');
     await page.waitForFunction(from => scrollY > from + 100, targets[0]);
+    await page.evaluate(() => new Promise(resolve => {
+      let last = scrollY;
+      let stable = 0;
+      const tick = () => {
+        if (Math.abs(scrollY - last) <= 1) { if (++stable >= 4) return resolve(); } else stable = 0;
+        last = scrollY;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }));
     result.keyboard = await sample(page);
 
     await scroll(page, targets[3]);
     await waitForProgress(page, 0.6);
     await page.getByRole('link', { name: 'Deploy a project', includeHidden: true }).evaluate(link => location.assign(link.href));
-    await page.waitForURL('**/auth/register');
-    await page.getByRole('heading', { name: 'Create an account' }).waitFor();
+    await page.waitForURL(/\/auth\/(register|clerk\/sign-up)/);
+    await page.getByRole('heading', { name: /Create (an|your) account/ }).waitFor();
     await page.goBack({ waitUntil: 'domcontentloaded' });
     await ready(page);
     await waitForProgress(page, 0.6);
@@ -418,8 +428,8 @@ async function publicJourney(browser, engine) {
     result.unpinned = true;
     await scroll(page, 0);
     await page.getByRole('link', { name: 'Deploy a project' }).click();
-    await page.waitForURL('**/auth/register');
-    await page.getByRole('heading', { name: 'Create an account' }).waitFor();
+    await page.waitForURL(/\/auth\/(register|clerk\/sign-up)/);
+    await page.getByRole('heading', { name: /Create (an|your) account/ }).waitFor();
     result.cta = new URL(page.url()).pathname;
     assertDiagnostics(diagnostics);
     return result;
@@ -685,7 +695,7 @@ async function main() {
     process.stdout.write(`${engine} ${title}\n`);
     try { return await run(); }
     catch (error) {
-      report.failures.push({ engine, title, message: error.message });
+      report.failures.push({ engine, title, message: error.message, stack: error.stack });
       console.error(error.message);
     }
   }

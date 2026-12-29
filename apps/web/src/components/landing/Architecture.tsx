@@ -88,8 +88,8 @@ const ARCH_LAYERS = [
 
 const TECH_STACK = [
   { category: "Frontend", items: ["Next.js 16", "React 19", "TypeScript", "Tailwind CSS v4", "Framer Motion"] },
-  { category: "Backend", items: ["Next.js API Routes", "NextAuth v5", "Prisma ORM", "PostgreSQL", "Redis"] },
-  { category: "Infrastructure", items: ["Docker Engine", "BuildKit", "BullMQ", "Dockerode", "Linux Namespaces"] },
+  { category: "Backend", items: ["Next.js API Routes", "Clerk Auth", "Prisma ORM", "PostgreSQL", "Redis"] },
+  { category: "Infrastructure", items: ["Docker Engine", "BuildKit", "BullMQ", "Linux Namespaces"] },
   { category: "Observability", items: ["SSE", "PostgreSQL Logs", "Prometheus Metrics", "AI Diagnosis", "Health Checks"] },
 ] as const;
 

@@ -1,11 +1,8 @@
 import { observeRoute } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
-import Docker from "dockerode";
-
-const dockerHost = process.env.DOCKER_HOST || 'unix:///var/run/docker.sock';
-const docker = new Docker({ socketPath: dockerHost.replace('unix://', '') });
+import { LifecycleQueueError, requestContainerLifecycle } from "@/lib/lifecycle-queue";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +15,7 @@ async function checkDeploymentOwnership(deploymentId: string, userId: string) {
 }
 
 async function handleDELETE(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -39,36 +36,58 @@ async function handleDELETE(
       return NextResponse.json({ error: "Wait for deployment processing to finish." }, { status: 409 });
     }
 
-    if (deployment.containerId) {
-      const container = docker.getContainer(deployment.containerId);
-      try {
-        const inspected = await container.inspect();
-        if (inspected.Config.Labels?.["cloudscale.deploymentId"] !== deploymentId ||
-            inspected.Config.Labels?.["cloudscale.projectId"] !== deployment.projectId) {
-          return NextResponse.json({ error: "Container ownership could not be verified." }, { status: 409 });
-        }
-        await container.remove({ force: true });
-      } catch (error) {
-        if (!(error && typeof error === "object" && "statusCode" in error && error.statusCode === 404)) throw error;
-      }
-    }
-
     const ownedImage = `cloudscale/${deployment.projectId}:${deploymentId}`;
-    if (deployment.imageName === ownedImage) {
-      try {
-        await docker.getImage(ownedImage).remove();
-      } catch (error) {
-        if (!(error && typeof error === "object" && "statusCode" in error && error.statusCode === 404)) throw error;
+    if (!deployment.containerId && deployment.imageName !== ownedImage) {
+      const removed = await prisma.deployment.deleteMany({
+        where: {
+          id: deploymentId,
+          projectId: deployment.projectId,
+          containerId: null,
+          OR: [{ imageName: null }, { imageName: { not: ownedImage } }],
+        },
+      });
+      if (!removed.count) {
+        const exists = await prisma.deployment.findUnique({
+          where: { id: deploymentId },
+          select: { id: true },
+        });
+        if (!exists) {
+          return NextResponse.json({ error: "Deployment not found or access denied" }, { status: 404 });
+        }
+        return NextResponse.json({ error: "Deployment changed while deleting." }, { status: 409 });
       }
+      return NextResponse.json({ success: true, message: "Deployment deleted successfully" });
     }
 
-    // Delete the deployment record (cascade will delete DeploymentLogs)
-    await prisma.deployment.delete({
-      where: { id: deploymentId },
+    const outcome = await requestContainerLifecycle({
+      action: "delete",
+      deploymentId,
+      projectId: deployment.projectId,
+      containerId: deployment.containerId,
+      imageName: deployment.imageName,
     });
 
-    return NextResponse.json({ success: true, message: "Deployment deleted successfully" });
+    if (outcome.ok) {
+      return NextResponse.json({ success: true, message: outcome.message });
+    }
+    return NextResponse.json({ error: outcome.error }, { status: outcome.status });
   } catch (error: unknown) {
+    if (error instanceof LifecycleQueueError) {
+      if (error.code === "timeout") {
+        const { id: deploymentId } = await params;
+        const exists = await prisma.deployment.findUnique({
+          where: { id: deploymentId },
+          select: { id: true },
+        }).catch(() => ({ id: deploymentId }));
+        if (!exists) {
+          return NextResponse.json({ success: true, message: "Deployment deleted successfully" });
+        }
+      }
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.code === "unavailable" || error.code === "timeout" ? 503 : 500 }
+      );
+    }
     console.error("Error deleting deployment:", error);
     return NextResponse.json(
       { error: "Failed to delete deployment" },

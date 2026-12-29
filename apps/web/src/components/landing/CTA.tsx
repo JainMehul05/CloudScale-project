@@ -1,10 +1,10 @@
 "use client";
 
-import { motion, useInView } from "framer-motion";
+import { motion } from "framer-motion";
 import { ArrowRight, GitBranch, CheckCircle2, Zap, Globe, Shield } from "lucide-react";
 import { cn } from "@/lib/design-system";
 import { useMousePosition, useReducedMotion } from "@/hooks/useMousePosition";
-import { useScrollReveal, scrollVariants } from "@/hooks/useScrollReveal";
+import { useScrollReveal } from "@/hooks/useScrollReveal";
 
 function MouseFollowGlow({ className, intensity = 1, color = "cyan" }: { className?: string; intensity?: number; color?: "cyan" | "purple" | "blue" }) {
   const { normalizedX, normalizedY } = useMousePosition();

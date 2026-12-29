@@ -1,10 +1,7 @@
+import { allowsRequestOrigin } from "../request-origin";
+
 export function sameOrigin(request: Request) {
-  const site = request.headers.get("sec-fetch-site");
-  if (site === "cross-site") return false;
-  const origin = request.headers.get("origin");
-  if (!origin || site === "same-origin") return true;
-  const configured = process.env.NEXTAUTH_URL;
-  return origin === new URL(request.url).origin || Boolean(configured && URL.canParse(configured) && origin === new URL(configured).origin);
+  return allowsRequestOrigin(request);
 }
 
 export async function readCopilotJson(request: Request, maxBytes = 4096): Promise<unknown> {

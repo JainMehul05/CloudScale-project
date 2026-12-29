@@ -17,7 +17,7 @@ import {
   Monitor,
 } from "lucide-react";
 import { cn } from "@/lib/design-system";
-import { useScrollReveal, scrollVariants } from "@/hooks/useScrollReveal";
+import { useScrollReveal } from "@/hooks/useScrollReveal";
 
 const FEATURES = [
   {
