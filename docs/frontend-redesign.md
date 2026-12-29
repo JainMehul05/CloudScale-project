@@ -93,3 +93,13 @@ The [architecture and design record](ULTIMATE_FRONTEND_ARCHITECTURE.md) covers t
 Carbon Aperture recasts the original WebGL2 instrument in carbon, neutral metal and a restrained sulfur signal. Native scrolling moves the camera and assemblies through one reversible lifecycle, with a leader line to each active component. Instrument Sans and IBM Plex Mono unify the public experience and the calmer operator workspace. The previous art, renderer mode, checkpoint and evidence remain available.
 
 The [Living Infrastructure architecture](LIVING_INFRASTRUCTURE_ARCHITECTURE.md) explains the selected study, animation ownership and fallback strategy. The [release audit](LIVING_INFRASTRUCTURE_FINAL_AUDIT.md) records the before-and-after evidence and test outcomes.
+
+
+## Field Station — Premium Experience transformation (`f3646f1` → final)
+
+Building on the approved Relay Atlas / Living Infrastructure scroll-driven WebGL2 scene (verified 0 diff in `InfrastructureScene.tsx`, `infrastructure-renderer.ts`, and `living-timeline.ts`), the surrounding website, authentication screens, and operator workspace were transformed under the **Field Station** direction (obsidian/graphite surfaces, warm platinum typography, champagne `#e5cfaa` controls, pale exhibit band, local `Instrument Sans` + `IBM Plex Mono`).
+
+- **Architecture & progress:** [PREMIUM_EXPERIENCE_ARCHITECTURE.md](PREMIUM_EXPERIENCE_ARCHITECTURE.md) and [PREMIUM_EXPERIENCE_PROGRESS.md](PREMIUM_EXPERIENCE_PROGRESS.md).
+- **Final audit & requirement matrix:** [PREMIUM_EXPERIENCE_FINAL_AUDIT.md](PREMIUM_EXPERIENCE_FINAL_AUDIT.md).
+- **Evidence root:** `D:/CloudScale-workspace/test-artifacts/premium-experience/`.
+- **Verified highlights:** Canvas 2D reactive `FieldEnvironment`, interactive synthetic `ProductShowcase` + refreshed Field Station `Capture` mode (including real failed-deployment & enabled-Copilot captures), fixed landscape/compact hero bounds, unified `h23` timestamps, legacy blue/olive token cleanup across Settings/dialogs/toasts, independent `studio-critic` review with all P1–P3 fixes resolved, **0 failures** in Edge + Firefox `test-living-public.cjs`, **100/100/100/100 Desktop** and **99/100/100/100 Mobile** Lighthouse lab scores, and isolated regression (`Core`, `Phase5`, `Phase7Browser`, `Test-Phase8Database`, real-model `Phase8 -CopilotBrowserOnly`, and offline Terraform `validate` + 8/8 `test`).
