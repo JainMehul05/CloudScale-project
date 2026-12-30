@@ -66,3 +66,16 @@ Completed remaining locally achievable hardening items (published after `66004a5
 - Removed unattached leftover `cloudscale-phase4-*` Docker artifacts (`3` volumes, `2` networks, `17` images) and fixed relative links in `final/matrix.md`.
 - Added `python3` AST validation for `release-cloudscale.sh` embedded preflight check in `.github/workflows/infrastructure.yml`.
 - Fresh verification passed: `tsc` `0`, `eslint` `0`, **`278/278` unit tests**, `npm audit` full & `--omit=dev` `0`, live rebuilt stack healthy (`ro=true`, `mem=1073741824`, `user=node`), **`final/Core-hardened.log` PASS**, **`infrastructure/cloud-final.log` PASS**, **`final/Phase5Browser-final.log` PASS**, **`final/Phase7-final.log` PASS**, and **`ai-copilot/final-verify/run.log` PASS** (`rollback-contrast.json: []`, `[E2]`–`[E7]` nowrap visually confirmed, `2/2` synthetic Clerk identities removed, Ollama stopped). Hosted GitHub Actions on `0b2b137` (`52694151442` & `52694151587`) both passed `success`; `README.md` and `docs/` have `0` broken local links.
+
+## Master automated closure pass
+
+Closed all remaining locally achievable hardening and verification items (`D:\CloudScale-workspace\test-artifacts\definitive-final-release\closure`):
+- `apps/worker/worker-metrics.js` & `worker.js`: `/ready` and `worker` dependency gauge now verify both `worker.isRunning()` and `lifecycleWorker.isRunning()`.
+- `packages/observability.cjs`: redacts mounted `CLOUDSCALE_METRICS_TOKEN_FILE` contents.
+- `apps/web/src/lib/encryption.ts` & `apps/worker/env-crypto.js`: versioned `v2` per-record random scrypt salts with backwards-compatible `v1` decryption.
+- `apps/worker/cleanup-records.js`: hourly TTL purge for expired `VerificationToken`, `EmailOtpChallenge` (> 24 h), and `ClerkWebhookDelivery` (> 30 d) with per-table error isolation.
+- `apps/web/src/app/api/auth/providers-config/route.ts`: removed public `clerkWebhookConfigured` boolean.
+- `apps/worker/git-repository.js` & `scripts/Test-Phase4.ps1`: locked `GIT_ALLOW_PROTOCOL` to `https` unless `CLOUDSCALE_ALLOW_FILE_GIT_FIXTURE=1`.
+- `apps/web/src/lib/ratelimit.ts`: added `limitUserMutation()` across 14 mutating API routes (`GET /api/projects` remains unthrottled).
+- `apps/web/next.config.ts` & `infra/compose/Caddyfile`: enforced baseline `Content-Security-Policy: object-src 'none'; base-uri 'self'; frame-ancestors 'none'`.
+- Verified fresh: `check-compose.sh` PASS, `tsc` `0`, `eslint` `0`, **`284/284` unit tests** (`205` web + `79` worker, `47` files), `prisma validate` identical, `npm audit` full & `--omit=dev` `0`, live stack healthy with live CSP + `/ready` + no `clerkWebhookConfigured`, `Core.log` PASS, `verify-public-auth.cjs` PASS (`0` axe/errors, `lcpMs: 1920`), `CloudCompose.log` PASS, `Phase5Browser.log` PASS, `Phase7.log` PASS, `db-real.log` PASS, `eval-24.log` **`24/24`** (med `3,037 ms`), `phase8-browser/run.log` PASS (`0` axe across 4 widths, `2/2` Clerk test users removed, Ollama stopped), and `k6-baseline.log` PASS (`342` reqs, `11.30/s`, p95 **`50.41 ms`**, `0%` errors).
