@@ -55,3 +55,14 @@ Two independent read-only reviews (Security & Infrastructure, QA & Docs) returne
 - `apps/web/src/app/copilot-workspace.css`: added `white-space: nowrap; flex-shrink: 0;` to `.copilot-source-id` to prevent `[E2]`/`[E6]` wrapping on 390 px mobile.
 - `scripts/phase8-browser.cjs`: awaited cancelled `POST /api/copilot` response instead of fixed 2.2 s sleep, unrouted `savedLogs` in `finally`, and isolated `browser.close()` in its own `finally`.
 - Reconciled stale docs (`FINAL_RELEASE_ACCEPTANCE_REPORT.md`, `SECURITY.md`, `ARCHITECTURE.md`, `TESTING.md`, `DEPLOYMENT.md`, `README.md`, and historical banners).
+
+## Final hardening closure & fresh E2E verification
+
+Completed remaining locally achievable hardening items (published after `66004a5`):
+- Pinned both `apps/web/Dockerfile` and `apps/worker/Dockerfile` to multi-arch `node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5` and excluded `test-producer.js`/`test-docker.js` from the production worker image (`ABSENT_OK`).
+- Added `read_only: true`, UID-1000 `tmpfs` mounts, and `mem_limit` (`512m` postgres, `256m` redis, `1024m` web/worker) to `docker-compose.yml` + assertions in `infra/scripts/check-compose.sh`.
+- Tightened `infra/compose/redis-auth.sh` to reuse `/tmp/cloudscale-redis-acl` (`ACL_DIRS=1`) and deny destructive admin commands (`FLUSHALL`, `FLUSHDB`, `CONFIG SET`, `ACL LIST`, `SHUTDOWN` all returned `NOPERM` live while `CONFIG GET appendonly=yes` passed).
+- Updated `apps/web/src/lib/email.ts` to prefer `CLOUDSCALE_PUBLIC_URL` ahead of `NEXTAUTH_URL`.
+- Removed unattached leftover `cloudscale-phase4-*` Docker artifacts (`3` volumes, `2` networks, `17` images) and fixed relative links in `final/matrix.md`.
+- Added `python3` AST validation for `release-cloudscale.sh` embedded preflight check in `.github/workflows/infrastructure.yml`.
+- Fresh verification passed: `tsc` `0`, `eslint` `0`, **`278/278` unit tests**, `npm audit` full & `--omit=dev` `0`, live rebuilt stack healthy (`ro=true`, `mem=1073741824`, `user=node`), **`final/Core-hardened.log` PASS**, and **`ai-copilot/final-verify/run.log` PASS** (`rollback-contrast.json: []`, `[E2]`–`[E7]` nowrap visually confirmed, `2/2` synthetic Clerk identities removed, Ollama stopped).

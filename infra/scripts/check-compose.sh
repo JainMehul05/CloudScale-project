@@ -46,6 +46,9 @@ const awsCompose = fs.readFileSync("infra/compose/compose.aws.yml", "utf8");
 assert.equal((awsCompose.match(/create_host_path:\s*false/g) || []).length, 2);
 assert.match(awsCompose, /volumes:\s*!override/);
 for (const name of ["web", "worker"]) {
+  assert.equal(services[name].read_only, true);
+  assert.ok(Number(services[name].mem_limit) > 0);
+  assert.ok(Array.isArray(services[name].tmpfs) && services[name].tmpfs.length >= 2);
   assert.ok(services[name].cap_drop.includes("ALL"));
   assert.ok(services[name].security_opt.includes("no-new-privileges:true"));
   assert.ok(services[name].pids_limit > 0);

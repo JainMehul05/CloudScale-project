@@ -40,4 +40,5 @@ jobs:
         run: |
           bash -n infra/scripts/bootstrap-cloudscale.sh
           bash -n infra/scripts/release-cloudscale.sh
+          python3 -c 'import ast, pathlib, re; t = pathlib.Path("infra/scripts/release-cloudscale.sh").read_text(); m = re.search(r"python3 -c \x27(.*?)\x27\n", t, re.S); assert m; ast.parse(m.group(1)); print("PASS release-cloudscale.sh embedded python syntax")'
           bash infra/scripts/check-compose.sh

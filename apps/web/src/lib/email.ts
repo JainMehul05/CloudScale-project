@@ -140,7 +140,7 @@ export async function consumeVerificationToken(token: string): Promise<EmailVeri
 }
 
 export async function sendVerificationEmail(email: string, token: string): Promise<void> {
-  const url = new URL("/auth/verify-email", process.env.NEXTAUTH_URL || "http://localhost:3000");
+  const url = new URL("/auth/verify-email", process.env.CLOUDSCALE_PUBLIC_URL || process.env.NEXTAUTH_URL || "http://localhost:3000");
   url.searchParams.set("token", token);
   await sendMail({
     to: email,
@@ -181,7 +181,7 @@ export async function sendOtpEmail(
 }
 
 export async function sendPasswordResetEmail(email: string, token: string): Promise<void> {
-  const url = new URL("/auth/reset-password", process.env.NEXTAUTH_URL || "http://localhost:3000");
+  const url = new URL("/auth/reset-password", process.env.CLOUDSCALE_PUBLIC_URL || process.env.NEXTAUTH_URL || "http://localhost:3000");
   url.searchParams.set("token", token);
   await sendMail({
     to: email,
@@ -199,7 +199,7 @@ export async function sendPasswordResetEmail(email: string, token: string): Prom
 }
 
 export async function sendExistingAccountNotice(email: string, context: "signup" | "verify"): Promise<void> {
-  const base = process.env.NEXTAUTH_URL || "http://localhost:3000";
+  const base = process.env.CLOUDSCALE_PUBLIC_URL || process.env.NEXTAUTH_URL || "http://localhost:3000";
   const signInUrl = new URL("/auth/signin", base).toString();
   const body =
     context === "verify"

@@ -1,5 +1,5 @@
 # Build stage
-FROM node:24-alpine AS builder
+FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS builder
 
 WORKDIR /app
 
@@ -27,8 +27,6 @@ RUN --mount=type=cache,target=/root/.cache/prisma,sharing=locked \
 
 # Copy worker source files
 COPY apps/worker/worker.js apps/worker/cleanup-container.js apps/worker/docker-build.js apps/worker/docker-client.js apps/worker/isolated-builder.js apps/worker/lifecycle-worker.js apps/worker/git-repository.js ./apps/worker/
-COPY apps/worker/test-producer.js ./apps/worker/
-COPY apps/worker/test-docker.js ./apps/worker/
 COPY apps/worker/github-deployments.js ./apps/worker/
 COPY apps/worker/worker-metrics.js apps/worker/workload-samples.js ./apps/worker/
 COPY apps/worker/deployment-notifications.js apps/worker/reconcile-interrupted.js ./apps/worker/
@@ -37,7 +35,7 @@ COPY packages/observability.cjs ./packages/
 COPY packages/redis.cjs packages/redis.d.cts ./packages/
 
 # Production stage
-FROM node:24-alpine AS runner
+FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS runner
 
 WORKDIR /app
 

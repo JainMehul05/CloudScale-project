@@ -3,6 +3,7 @@ services:
     image: postgres:16
     container_name: cloudscale_postgres
     restart: always
+    mem_limit: 512m
     environment:
       POSTGRES_USER: cloudscale
       POSTGRES_PASSWORD: cloudscale123
@@ -23,6 +24,7 @@ services:
     image: redis:7
     container_name: cloudscale_redis
     restart: always
+    mem_limit: 256m
     entrypoint: ["sh", "/usr/local/bin/cloudscale-redis-auth"]
     command: ["--appendonly", "yes"]
     environment:
@@ -46,6 +48,11 @@ services:
       dockerfile: apps/web/Dockerfile
     container_name: cloudscale_web
     restart: always
+    mem_limit: 1024m
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,uid=1000,gid=1000
+      - /app/apps/web/.next/cache:rw,noexec,nosuid,nodev,size=256m,uid=1000,gid=1000
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 256
@@ -127,6 +134,11 @@ services:
     # Docker Desktop reports gid 0; Linux hosts may need a different value.
     group_add:
       - "${CLOUDSCALE_DOCKER_SOCKET_GID:-0}"
+    mem_limit: 1024m
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=1g,uid=1000,gid=1000
+      - /app/apps/worker/deployments:rw,noexec,nosuid,nodev,size=1g,uid=1000,gid=1000
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 256

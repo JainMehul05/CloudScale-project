@@ -34,14 +34,16 @@ if [ -f /data/dump.rdb ] && [ ! -s /data/appendonlydir/appendonly.aof.manifest ]
   exit 1
 fi
 
-# Redis requires broad server and key access for BullMQ's scripts and pub/sub.
-# Define its default user explicitly with a password hash rather than passing the
-# password as a process argument. Keep this network and secret dedicated to CloudScale.
+# Redis requires scripts, pub/sub, and key access for BullMQ and rate limits,
+# but does not need destructive server-admin commands. Reuse a fixed private ACL
+# directory so container restarts never accumulate temporary directories.
 umask 077
-acl_directory=$(mktemp -d /tmp/cloudscale-redis-acl.XXXXXX)
+acl_directory=/tmp/cloudscale-redis-acl
+rm -rf "$acl_directory"
+mkdir -m 0700 "$acl_directory"
 acl_file="$acl_directory/users.acl"
 digest=$(printf '%s' "$password" | sha256sum | cut -d ' ' -f 1)
-printf 'user default reset on #%s ~* &* +@all\n' "$digest" > "$acl_file"
+printf 'user default reset on #%s ~* &* +@all -flushall -flushdb -shutdown -debug -module -slaveof -replicaof -swapdb -migrate -acl -config|set -config|rewrite\n' "$digest" > "$acl_file"
 unset password digest
 chown redis:redis "$acl_directory" "$acl_file"
 exec docker-entrypoint.sh redis-server --aclfile "$acl_file" "$@"
