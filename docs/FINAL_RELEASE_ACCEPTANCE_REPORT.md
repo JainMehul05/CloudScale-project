@@ -53,9 +53,9 @@ Key achievements since `3ed10f7`:
 | Redis authentication, ACL & AOF migration | **PASS** | Original `/data` volume, `appendonly=yes`, anon `NOAUTH`, `FLUSHALL`/`FLUSHDB`/`CONFIG SET`/`ACL LIST`/`SHUTDOWN` return `NOPERM`, `ACL_DIRS=1`, auth `--ping` exit `0` |
 | DB backup & ownership check | **PASS** | `cloudscale-definitive-20261230-014620.dump` restored cleanly; `21/11/2`, `34/34` relationships matched |
 | `final/Core-hardened.log` & `final/Browser.log` | **PASS** | Fresh `Core` E2E passed against tightened Redis ACL, pinned digests, and hardened worker (`PASS Core and isolated teardown`); `Browser.log` passed in prior Codex run |
-| `final/Phase5Browser.log` | **PASS** | Signed fixtures, GitHub outage retry, exact SHA, PR isolation, mail opt-in/suppression, rollback, teardown |
-| `final/Phase7-fixed.log` | **PASS** | Dashboards, scrapes, traces, logs, DB restart, alert fire/resolve, collector-off deploy, isolated teardown |
-| `infrastructure/cloud.log` & Terraform `1.13.5` | **PASS** | Offline `fmt`/`init`/`validate`/`8/8` tests + local cloud Compose rehearsal (`trusted-local` override) |
+| `final/Phase5Browser-final.log` | **PASS** | Fresh on `0b2b137`: signed fixtures, GitHub outage retry, exact SHA, PR isolation, mail opt-in/suppression, rollback, teardown |
+| `final/Phase7-final.log` | **PASS** | Fresh on `0b2b137`: dashboards, scrapes, traces, logs, DB restart, alert fire/resolve, collector-off deploy (latched `timedOut` retry), isolated teardown |
+| `infrastructure/cloud-final.log` & Terraform `1.13.5` | **PASS** | Fresh on `0b2b137`: `read_only: true`/`tmpfs`/`mem_limit`/tightened Redis ACL Compose rehearsal (`trusted-local` override) + offline `fmt`/`init`/`validate`/`8/8` tests (CI green) |
 | `ai-copilot/db-real.log` & `ai-copilot/final-verify/run.log` | **PASS** | `pgvector 0.8.7`, migration recovery, fresh Clerk-only Copilot browser, real rollback, outage/retry, contrast `[]`, `[E2]`–`[E7]` nowrap verified visually, 2/2 synthetic identities removed |
 | `frontend-auth/public-auth-report.json` & `scroll.log` | **PASS** | Public `/` & sign-in `0` axe, advancing video, no playback controls, no mobile overflow, 3D stage `0 → 4 → 0` |
 | `grafana/k6:1.6.0` (`Phase7Baseline` `baseline`) | **PASS** | Definitive run: `261` reqs, `8.62/s`, `252` checks, `0%` errors, med `32.25 ms`, p95 `418.01 ms`, p99 `1287.23 ms`, deploy `9.125 s` *(earlier `3ed10f7` multi-profile run: `1,778` reqs, `0%` errors)* |
@@ -68,7 +68,7 @@ Key achievements since `3ed10f7`:
 
 ## Incremental Verification Timing & Honest Scope Caveats
 
-- Fresh `Core-hardened.log` and `ai-copilot/final-verify/run.log` **ran after** every final hardening, Redis ACL, Dockerfile, CSS, and `phase8-browser.cjs` edit. Earlier `Browser`, `Phase5Browser`, `Phase7-fixed`, `infrastructure/cloud`, and `k6` runs predated only the `read_only`/digest/ACL/email-link edits (note: `Test-Phase4.ps1` already exercised the new Redis ACL and pinned Dockerfiles on both `Core` and `Phase8`).
+- Fresh `Core-hardened.log`, `Phase5Browser-final.log`, `Phase7-final.log`, `infrastructure/cloud-final.log`, and `ai-copilot/final-verify/run.log` **all ran on the final `0b2b137` hardened codebase** (tightened Redis ACL, pinned `node:24-alpine` digest, `read_only: true`, `mem_limit`, IPv6/isolated-builder checks, latched `timedOut` probe, `email.ts` `CLOUDSCALE_PUBLIC_URL`, CSS nowrap, `phase8-browser.cjs` fixes). Both hosted GitHub Actions workflows on `0b2b137` (`52694151442`, `52694151587`) passed `success`, and `README.md` / `docs/` have `0` broken local links.
 - **Zero `npm audit` hits** does not guarantee complete security. **Zero `axe-core` findings** covers automated rules only (physical Safari, mobile devices, and screen readers remain untested). **Laptop `k6` snapshots** do not establish production capacity. **Redis internal traffic** remains plaintext TCP and **single shared user** (though destructive admin commands are now blocked via ACL). **`cloudscale_worker` local Docker socket** remains host-equivalent (`CLOUDSCALE_PUBLIC_EXECUTION=1` hard-blocked).
 
 ---
