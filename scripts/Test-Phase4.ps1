@@ -67,6 +67,8 @@ Invoke-CheckedDocker @dockerArgs version --format '{{.Server.Version}}'
 New-Item -ItemType Directory -Path $temp | Out-Null
 [IO.File]::WriteAllText($envFile, '')
 $dbPassword = [Guid]::NewGuid().ToString('N')
+$redisSecretFile = Join-Path $temp 'redis.secret'
+[IO.File]::WriteAllText($redisSecretFile, [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N'))
 $dbUrl = "postgresql://fixture:${dbPassword}@postgres:5432/cloudscale_fixture?schema=public"
 $secret = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
 $encryptionKey = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
@@ -79,13 +81,22 @@ $settings = @{
             volumes = @('database:/var/lib/postgresql/data')
             healthcheck = @{ test = @('CMD', 'pg_isready', '-U', 'fixture', '-d', 'cloudscale_fixture'); interval = '2s'; retries = 30 }
         }
-        redis = @{ image = 'redis:7'; command = @('redis-server', '--save', '', '--appendonly', 'no') }
+        redis = @{
+            image = 'redis:7'
+            entrypoint = @('sh', '/usr/local/bin/cloudscale-redis-auth')
+            command = @('--save', '', '--appendonly', 'yes')
+            environment = @{ REDIS_PASSWORD_FILE = '/run/secrets/cloudscale_redis' }
+            secrets = @('cloudscale_redis')
+            volumes = @(@{ type = 'bind'; source = (Join-Path $root 'infra/compose/redis-auth.sh'); target = '/usr/local/bin/cloudscale-redis-auth'; read_only = $true })
+            healthcheck = @{ test = @('CMD', 'sh', '/usr/local/bin/cloudscale-redis-auth', '--ping'); interval = '2s'; retries = 30 }
+        }
         mail = @{ image = 'node:24-alpine'; command = @('node', '/fixtures/mail.cjs'); volumes = @((Bind-File 'phase4-mail.cjs' '/fixtures/mail.cjs')) }
         web = @{
             image = "${run}-web"
             build = @{ context = $root; dockerfile = 'apps/web/Dockerfile' }
             environment = @{
                 DATABASE_URL = $dbUrl; REDIS_HOST = 'redis'; NEXTAUTH_SECRET = $secret
+                REDIS_PASSWORD_FILE = '/run/secrets/cloudscale_redis'; CLOUDSCALE_REDIS_AUTH_REQUIRED = '1'
                 NEXTAUTH_URL = 'http://localhost:3000'; ENV_ENCRYPTION_KEY = $encryptionKey
                 VERIFICATION_MAIL_ENDPOINT = 'http://mail:8025/send'; VERIFICATION_MAIL_FROM = 'fixture@example.test'
                 CLOUDSCALE_WORKLOAD_NETWORK = $network
@@ -95,10 +106,12 @@ $settings = @{
             }
             ports = @(@{ target = 3000; host_ip = '127.0.0.1' })
             networks = @('default', 'workloads')
+            secrets = @('cloudscale_redis')
             volumes = @((Bind-File 'phase4-api.cjs' '/fixtures/api.cjs'))
         }
         dockerprobe = @{
             image = "${run}-worker"
+            group_add = @($(if ($env:CLOUDSCALE_DOCKER_SOCKET_GID) { $env:CLOUDSCALE_DOCKER_SOCKET_GID } else { '0' }))
             command = @('node', '/fixtures/docker-probe.cjs')
             environment = @{
                 DOCKER_HOST = 'unix:///var/run/docker.sock'
@@ -114,14 +127,17 @@ $settings = @{
         }
         worker = @{
             image = "${run}-worker"
+            group_add = @($(if ($env:CLOUDSCALE_DOCKER_SOCKET_GID) { $env:CLOUDSCALE_DOCKER_SOCKET_GID } else { '0' }))
             build = @{ context = $root; dockerfile = 'apps/worker/Dockerfile' }
             environment = @{
                 DATABASE_URL = $dbUrl; REDIS_HOST = 'redis'; ENV_ENCRYPTION_KEY = $encryptionKey
+                REDIS_PASSWORD_FILE = '/run/secrets/cloudscale_redis'; CLOUDSCALE_REDIS_AUTH_REQUIRED = '1'
                 DOCKER_HOST = 'unix:///var/run/docker.sock'; CLOUDSCALE_WORKLOAD_NETWORK = $network
                 CLOUDSCALE_EXECUTION_MODE = 'trusted-local'
                 CLOUDSCALE_TEST_RUN = $run
             }
             networks = @('default', 'workloads')
+            secrets = @('cloudscale_redis')
             volumes = @(
                 $socket,
                 @{ type = 'bind'; source = (Join-Path $root 'apps/web/prisma'); target = '/fixtures/prisma'; read_only = $true },
@@ -132,6 +148,7 @@ $settings = @{
     }
     networks = @{ workloads = @{ name = $network } }
     volumes = @{ database = @{} }
+    secrets = @{ cloudscale_redis = @{ file = $redisSecretFile } }
 }
 [IO.File]::WriteAllText($compose, ($settings | ConvertTo-Json -Depth 15))
 $runFailed = $false
@@ -221,6 +238,8 @@ try {
             $worker.environment.GIT_CONFIG_GLOBAL = '/fixtures/github.gitconfig'
             $worker.environment.NEXTAUTH_URL = 'https://cloudscale.example.test'
             $worker.environment.GITHUB_REPORT_STATUSES = 'true'
+            $worker.environment.VERIFICATION_MAIL_ENDPOINT = 'http://mail:8025/send'
+            $worker.environment.VERIFICATION_MAIL_FROM = 'fixture@example.test'
             $web.volumes += (Bind-File 'phase5-api.cjs' '/fixtures/phase5-api.cjs')
             $web.environment.GITHUB_WEBHOOK_SECRET = $secret
             $web.environment.CLOUDSCALE_COPILOT_ENABLED = '1'
@@ -323,7 +342,7 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
         # Wait for BullMQ to be listening before interrupting this run's Redis.
         $listening = $false
         for ($attempt = 0; $attempt -lt 30; $attempt++) {
-            $clients = Invoke-CheckedDocker @composeArgs exec -T redis redis-cli INFO clients
+            $clients = Invoke-CheckedDocker @composeArgs exec -T redis sh /usr/local/bin/cloudscale-redis-auth --info-clients
             if ($clients -match '^blocked_clients:[1-9]') { $listening = $true; break }
             Start-Sleep -Seconds 1
         }
@@ -334,7 +353,7 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
         Invoke-CheckedDocker @composeArgs start redis
         $listening = $false
         for ($attempt = 0; $attempt -lt 30; $attempt++) {
-            $clients = & docker @composeArgs exec -T redis redis-cli INFO clients
+            $clients = & docker @composeArgs exec -T redis sh /usr/local/bin/cloudscale-redis-auth --info-clients
             if ($LASTEXITCODE -eq 0 -and ($clients -match '^blocked_clients:[1-9]')) {
                 $listening = $true
                 break
@@ -416,7 +435,57 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
         if ($runPhase8) {
             $copilotLine = $output | Where-Object { $_ -match '^PHASE8_BUILD_ID=[a-f0-9-]{36}$' } | Select-Object -Last 1
             if (!$copilotLine) { throw 'Phase 8 build fixture missing' }
-            & node (Join-Path $PSScriptRoot 'phase8-browser.cjs') $browserExe $base $copilotLine.Substring(16)
+            $recoveryLine = $output | Where-Object { $_ -match '^PHASE8_RECOVERY_ID=[a-f0-9-]{36}$' } | Select-Object -Last 1
+            $sourceLine = $output | Where-Object { $_ -match '^PHASE8_RECOVERY_SOURCE_ID=[a-f0-9-]{36}$' } | Select-Object -Last 1
+            if (!$recoveryLine -or !$sourceLine) { throw 'Phase 8 live rollback fixture missing' }
+            $stage = 'Clerk-only browser cutover of disposable fixture'
+            $keys = @{}
+            foreach ($key in @('NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', 'CLERK_SECRET_KEY')) {
+                $value = [Environment]::GetEnvironmentVariable($key)
+                if (!$value) {
+                    $line = Get-Content -LiteralPath (Join-Path $root '.env') | Where-Object { $_ -match "^$key=" } | Select-Object -Last 1
+                    if ($line) { $value = ($line.Substring($key.Length + 1)).Trim().Trim('"').Trim("'") }
+                }
+                $keys[$key] = $value
+            }
+            if ($keys.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY -cnotmatch '^pk_test_' -or $keys.CLERK_SECRET_KEY -cnotmatch '^sk_test_') {
+                throw 'Clerk-native Phase 8 requires configured Clerk development test keys.'
+            }
+            $previousPk = $env:CLOUDSCALE_PHASE8_CLERK_PK
+            $previousSk = $env:CLOUDSCALE_PHASE8_CLERK_SK
+            try {
+                $env:CLOUDSCALE_PHASE8_CLERK_PK = $keys.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+                $env:CLOUDSCALE_PHASE8_CLERK_SK = $keys.CLERK_SECRET_KEY
+                # Keep secrets outside the temporary Compose definition.
+                $settings.services.web.environment.CLOUDSCALE_AUTH_PROVIDER = 'clerk'
+                $settings.services.web.environment.CLOUDSCALE_ALLOW_LEGACY_AUTH_ROLLBACK = '0'
+                $settings.services.web.environment.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY = '${CLOUDSCALE_PHASE8_CLERK_PK}'
+                $settings.services.web.environment.CLERK_SECRET_KEY = '${CLOUDSCALE_PHASE8_CLERK_SK}'
+                $settings.services.web.environment.NEXTAUTH_URL = $base
+                $settings.services.web.ports = @(@{ target = 3000; host_ip = '127.0.0.1'; published = ([uri]$base).Port })
+                [IO.File]::WriteAllText($compose, ($settings | ConvertTo-Json -Depth 15))
+                Invoke-CheckedDocker @composeArgs up -d --no-deps --force-recreate --wait --wait-timeout 60 web
+                $postgresContainer = (Invoke-CheckedDocker @composeArgs ps -q postgres).Trim()
+                $provider = $null
+                for ($attempt = 0; $attempt -lt 30; $attempt++) {
+                    try {
+                        $provider = Invoke-RestMethod -Uri "$base/api/auth/providers-config" -TimeoutSec 5
+                        break
+                    } catch { Start-Sleep -Seconds 1 }
+                }
+                if ($provider.provider -cne 'clerk' -or !$provider.clerkConfigured) { throw 'Clerk-only browser configuration failed' }
+                Write-Host 'PASS disposable API fixture setup via legacy rollback mode; browser stage uses Clerk exclusively'
+                & node (Join-Path $PSScriptRoot 'phase8-browser.cjs') $browserExe $base $copilotLine.Substring(16) $postgresContainer $run $recoveryLine.Substring(19) $sourceLine.Substring(26) $mockState
+                if ($LASTEXITCODE -ne 0) { throw 'Clerk-native Phase 8 browser verification failed' }
+            } finally {
+                $env:CLOUDSCALE_PHASE8_CLERK_PK = $previousPk
+                $env:CLOUDSCALE_PHASE8_CLERK_SK = $previousSk
+                # Restore the non-secret fixture definition so Compose teardown
+                # does not depend on the caller's temporary credential variables.
+                $settings.services.web.environment.Remove('NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY')
+                $settings.services.web.environment.Remove('CLERK_SECRET_KEY')
+                [IO.File]::WriteAllText($compose, ($settings | ConvertTo-Json -Depth 15))
+            }
         } else {
             & node $browserScript $browserExe $base $run $Repository $Branch $useBundledFixture $projectLine.Substring(11) $Suite
         }
@@ -510,7 +579,7 @@ AND "sessionVersion" = 0 AND "failedLoginAttempts" = 0;
         if (!$runFailed) { throw $message }
         Write-Warning $message
     } else {
-        Remove-Item -LiteralPath $compose, $envFile
+        Remove-Item -LiteralPath $compose, $envFile, $redisSecretFile
         if ($useBundledFixture -and (Test-Path -LiteralPath $fixturePath)) {
             $resolved = (Resolve-Path -LiteralPath $fixturePath).Path
             if ($resolved -ne (Join-Path ([IO.Path]::GetFullPath($temp)) 'fixture') -or

@@ -2,9 +2,9 @@ const { createServer } = require('node:http');
 const { statfs } = require('node:fs/promises');
 const telemetry = require('../../packages/observability.cjs');
 
-function startWorkerMetrics(queue, worker, redis) {
+function startWorkerMetrics(queue, worker, redis, prisma) {
   const state = telemetry.metrics();
-  if (!state) return;
+  if (!state && process.env.CLOUDSCALE_WORKER_READINESS !== '1') return;
   const fallback = 9464;
   const configured = Number(process.env.CLOUDSCALE_WORKER_METRICS_PORT || fallback);
   const port = Number.isInteger(configured) && configured >= 1024 && configured <= 65535 ? configured : fallback;
@@ -29,7 +29,17 @@ function startWorkerMetrics(queue, worker, redis) {
     });
   }
   const server = createServer({ requestTimeout: 5000, headersTimeout: 4000 }, async (request, response) => {
-    if (request.method !== 'GET' || request.url !== '/metrics' || !telemetry.authorized(request.headers.authorization)) {
+    if (request.method === 'GET' && request.url === '/ready' &&
+        process.env.CLOUDSCALE_WORKER_READINESS === '1' && request.socket.remoteAddress === '127.0.0.1') {
+      try {
+        if (!worker.isRunning() || redis.status !== 'ready') return response.writeHead(503).end();
+        await Promise.all([prisma.$queryRaw`SELECT 1`, queue.getWaitingCount()]);
+        return response.writeHead(200).end();
+      } catch {
+        return response.writeHead(503).end();
+      }
+    }
+    if (!state || request.method !== 'GET' || request.url !== '/metrics' || !telemetry.authorized(request.headers.authorization)) {
       response.writeHead(404).end();
       return;
     }

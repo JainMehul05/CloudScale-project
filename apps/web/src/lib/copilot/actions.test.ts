@@ -28,6 +28,7 @@ function request(body: unknown, origin = "http://localhost:3000") {
 }
 
 beforeEach(() => {
+  vi.stubEnv("CLOUDSCALE_ACTION_SIGNING_SECRET", "");
   vi.stubEnv("NEXTAUTH_SECRET", randomUUID());
   vi.stubEnv("CLOUDSCALE_COPILOT_ENABLED", "1");
   mock.auth.mockResolvedValue({ user: { id: proposal.userId } });
@@ -39,6 +40,14 @@ afterEach(() => {
 });
 
 describe("Bound approvals", () => {
+  it("uses an independent action key when configured", () => {
+    vi.stubEnv("CLOUDSCALE_ACTION_SIGNING_SECRET", randomUUID());
+    const token = confirmationToken(proposal);
+    vi.stubEnv("NEXTAUTH_SECRET", "");
+    expect(() => assertConfirmation(proposal, token, now)).not.toThrow();
+    vi.stubEnv("CLOUDSCALE_ACTION_SIGNING_SECRET", randomUUID());
+    expect(() => assertConfirmation(proposal, token, now)).toThrow(/does not match/);
+  });
   it("binds every operation parameter to the exact saved proposal", () => {
     const token = confirmationToken(proposal);
     expect(() => assertConfirmation(proposal, token, now)).not.toThrow();
@@ -59,6 +68,9 @@ describe("Bound approvals", () => {
   });
   it("only permits immutable source rebuilds and requires a signing secret", () => {
     expect(["rollback", "redeploy", "restart", "delete", null].filter(isActionKind)).toEqual(["rollback", "redeploy"]);
+    vi.stubEnv("CLOUDSCALE_ACTION_SIGNING_SECRET", "too-short");
+    expect(() => confirmationToken(proposal)).toThrow(/unavailable/);
+    vi.stubEnv("CLOUDSCALE_ACTION_SIGNING_SECRET", "");
     vi.stubEnv("NEXTAUTH_SECRET", "");
     expect(() => confirmationToken(proposal)).toThrow(/unavailable/);
   });

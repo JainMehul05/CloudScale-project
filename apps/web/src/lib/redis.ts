@@ -1,9 +1,9 @@
 import Redis from 'ioredis';
+import { redisConnectionOptions } from '../../../../packages/redis.cjs';
 
 const redisClientSingleton = () => {
-  return new Redis({
-    host: process.env.REDIS_HOST || 'localhost',
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
+  const client = new Redis({
+    ...redisConnectionOptions(),
     maxRetriesPerRequest: 3,
     retryStrategy: (times) => {
       if (times > 3) return null;
@@ -11,6 +11,8 @@ const redisClientSingleton = () => {
     },
     lazyConnect: true,
   });
+  client.on('error', () => console.warn('[Redis] Connection error.'));
+  return client;
 };
 
 declare global {
@@ -24,9 +26,8 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 export const createRedisSubscriber = () => {
-  return new Redis({
-    host: process.env.REDIS_HOST || 'localhost',
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
+  const client = new Redis({
+    ...redisConnectionOptions(),
     maxRetriesPerRequest: 3,
     retryStrategy: (times) => {
       if (times > 3) return null;
@@ -34,4 +35,6 @@ export const createRedisSubscriber = () => {
     },
     lazyConnect: true,
   });
+  client.on('error', () => console.warn('[Redis] Subscription connection error.'));
+  return client;
 };

@@ -83,7 +83,7 @@ Six synchronized WebGL2 chapters (`Connect` → `Build` → `Deploy` → `Observ
 | **6A — Terraform (AWS)** | VPC, single-node EC2, IAM, SSM, IMDSv2, encryption, offline-tested policies (`8/8` tests) | Offline verified (`fmt`, `init -backend=false`, `validate`, `8/8` tests PASS) |
 | **6B — AWS Provisioning** | Production deployment runbook & bootstrap/release scripts | Prepared / deferred (no billable AWS resources created) |
 | **7 — Observability** | Metrics, correlated traces, Loki/Tempo/Prometheus/Alertmanager/Grafana overlay, tenant monitoring UI, alert firing & resolved webhooks | Verified locally (`Test-Phase4.ps1 -Suite Phase7` PASS + all config validators PASS) |
-| **8 — Local AI Copilot** | Ollama (`qwen3` + `all-minilm`), `pgvector`, evidence citations, single-use human-approved rollbacks | Verified locally (`Test-Phase8Database.cjs` PASS, Copilot action lifecycle PASS in Phase 5; live Ollama daemon tested offline/cached on `D:`) |
+| **8 — Local AI Copilot** | Ollama (`qwen3` + `all-minilm`), `pgvector`, evidence citations, single-use human-approved rollbacks | Verified locally (`Test-Phase8Database.cjs --real`, `vitest.evaluation.mts` `24/24`, Clerk-native browser workflow + rollback PASS) |
 
 ---
 
@@ -164,6 +164,8 @@ Copy-Item .env.example .env
 
 Set `CLOUDSCALE_AUTH_PROVIDER="clerk"`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` (and optional `CLERK_WEBHOOK_SIGNING_SECRET` when exposing HTTPS webhooks), plus `ENV_ENCRYPTION_KEY` (32+ chars, shared between web and worker), `DATABASE_URL`, and `REDIS_HOST`/`REDIS_PORT` in `.env`. See [docs/CLERK_SETUP.md](docs/CLERK_SETUP.md) and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for optional mail, proxy IP header, GitHub App, and Copilot settings.
 
+Create the private Redis password file and set `CLOUDSCALE_REDIS_SECRET_FILE` before starting Compose. **Existing installations must convert snapshot-only Redis volumes before recreation.** Follow [Redis setup and migration](docs/DEVELOPMENT.md#redis-setup-and-migration). Use `CLOUDSCALE_PUBLIC_URL` for the browser origin and a separate random `CLOUDSCALE_ACTION_SIGNING_SECRET` for new installations.
+
 ### 2. Start infrastructure & apply migrations
 
 ```powershell
@@ -196,13 +198,14 @@ node scripts/Test-Phase8Database.cjs
 ```
 
 Latest verified test results (`2026-12-30`, see [docs/FINAL_RELEASE_ACCEPTANCE_REPORT.md](docs/FINAL_RELEASE_ACCEPTANCE_REPORT.md)):
-- **Unit & policy suites:** `apps/web` `tsc --noEmit` **0 errors** · `eslint` **0/0** · `35/35` files / `202/202` Vitest · `apps/worker` `9/9` files / `49/49` Vitest · `npm audit` **0 vulnerabilities** · `check-compose.sh` **PASS** (incl. `enable_icc: "false"`).
-- **Isolated Docker E2E suites:** `Core` (Phases 2–4), `Phase5`, and `Phase7` **PASS** (`eae90dc`); `Phase8` API/Docker/rollback/outage **PASS** (note: `phase8-browser.cjs` legacy `/auth/signin` timed out).
+- **Unit & policy suites:** `apps/web` `tsc --noEmit` **0 errors** · `eslint` **0/0** · `35/35` files / **`204/204`** Vitest · `apps/worker` `11/11` files / **`74/74`** Vitest (**`278/278` total**) · `npm audit` (full & `--omit=dev`) **0 vulnerabilities** · `check-compose.sh` **PASS** (incl. `enable_icc: "false"`).
+- **Runtime hardening:** `cloudscale_web` and `cloudscale_worker` healthy as non-root `node` (UID 1000) with `cap_drop: [ALL]`, `no-new-privileges:true`, `pids_limit: 256`; Redis authenticated via mounted secret + ACL + AOF on original `/data` volume (`NOAUTH`/`WRONGPASS` rejected).
+- **Isolated Docker E2E suites:** `Core` (`Full-recheck.log` + `Browser.log`), `Phase5Browser`, `Phase7` (`Phase7-fixed.log` incl. collector-off probe), and `Phase6A` local cloud Compose rehearsal (`infrastructure/cloud.log`) **PASS**.
 - **Phase 6A Terraform 1.13.5:** `fmt`, `init -backend=false`, `validate`, **`8/8` tests PASS**.
-- **Real Local AI Copilot (Ollama v`0.40.21` on RTX 4050):** `Test-Phase8Database.cjs --real` (`pgvector` `0.8.7` + `all-minilm:22m` 384-dim) **PASS** · `vitest.evaluation.mts` (`qwen3:4b-instruct-2507-q4_K_M`) **`24/24` PASS** (med `3.50 s`, p95 `4.58 s`).
-- **Live Clerk auth & Clerk-native E2E:** Google OAuth, Email OTP (`email_code`), JIT provisioning, anti-takeover, **`21/21` cross-tenant assertions**, **`6/6` Svix webhook cases**, and all legacy `/api/auth/*` returning `410 Gone`.
-- **UI/UX, Themes & A11y:** **`0` Dark + `0` Light** `axe-core` WCAG 2.2 AA violations across all **12/12** authenticated routes, **`0`** on `/` and `/auth/clerk/sign-in`, **`55/55`** responsive checks (`360×800`–`1920×1080`), **`0`** console/page/network errors, `playbackToggles: 0`, `videoAdvancing: true`.
-- **Load testing (`grafana/k6:1.6.0`):** `1,778` total requests across `smoke`/`baseline`/`moderate` — **`0%` errors**, `moderate` `30.66 RPS` / p95 `31.17 ms`.
+- **Real Local AI Copilot (Ollama v`0.40.21` on RTX 4050):** `Test-Phase8Database.cjs --real` (`pgvector` `0.8.7` + `all-minilm:22m` 384-dim) **PASS** · Clerk-native `phase8-browser.cjs` (real inference, cancellation, citations, outage/retry, approved rollback, tenant isolation, contrast) **PASS** · `vitest.evaluation.mts` (`qwen3:4b-instruct-2507-q4_K_M`) **`24/24` PASS** (`3ed10f7`).
+- **Live Clerk auth & Clerk-native E2E:** Google OAuth, Email OTP (`email_code`), JIT provisioning, anti-takeover, **`21/21` cross-tenant assertions**, **`6/6` Svix webhook cases**, and all 7 legacy `/api/auth/*` mutation routes returning `410 Gone`.
+- **UI/UX, Themes & A11y:** **`0` Dark + `0` Light** `axe-core` WCAG 2.2 AA violations across all **12/12** authenticated routes (`3ed10f7`), **`0`** on `/` and `/auth/clerk/sign-in`, **`0`** across 4 Copilot widths + rollback completion, **`55/55`** responsive checks, `playbackToggles: 0`, `videoAdvancing: true`, 3D stage `0 → 4 → 0`.
+- **Load testing (`grafana/k6:1.6.0`):** Definitive `Phase7Baseline` `baseline`: `261` reqs / `8.62/s` / p95 `418.01 ms` / **`0%` errors** *(earlier `3ed10f7` multi-profile run: `1,778` reqs, `0%` errors)*.
 
 See [docs/TESTING.md](docs/TESTING.md) and [docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md](docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.md) for full commands, results, and lab vs. field caveats.
 
@@ -237,7 +240,7 @@ See [docs/TESTING.md](docs/TESTING.md) and [docs/PREMIUM_EXPERIENCE_FINAL_AUDIT.
 
 - **Live external integrations:** Live GitHub App webhook testing, hosted AWS EC2 provisioning (Phase 6B), and production alert receivers require external credentials and remain unprovisioned.
 - **Browser/perf notes:** Real Safari / physical mobile devices were not tested locally (Edge + Firefox emulation only). Edge scrolls smoothly (`13.9 ms` wheel P95 / `7.1 ms` rapid P95); Firefox headless software WebGL2 stalls periodically (`236.1 ms` wheel / `152.78 ms` rapid P95, `6.94 ms` median).
-- **Dependency audit:** `npm audit` and `npm audit --omit=dev` both report **0 vulnerabilities** (`bullmq@6.9.6`, `cron-parser@5.11.0`, `es-toolkit@1.54.0`, `semver@6.3.2`/`7.8.6`).
+- **Dependency audit:** `npm audit` and `npm audit --omit=dev` both report **0 vulnerabilities** (`--audit-level=low`, including unused `axios`/`groq-sdk` removal and dev-only `minimatch` patch).
 - **Docker daemon isolation:** `cloudscale_web` has **no Docker socket mount** and **no `dockerode` dependency** — `stop`/`delete` delegate via BullMQ `lifecycle-queue`. However, `cloudscale_worker` still mounts `/var/run/docker.sock` to build and run workloads; do **not** expose CloudScale publicly for untrusted multi-tenant builds until builds run on an isolated builder host/rootless BuildKit/sandbox. See [docs/SECURITY.md](docs/SECURITY.md).
 
 ---

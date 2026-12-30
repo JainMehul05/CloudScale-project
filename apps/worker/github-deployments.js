@@ -171,8 +171,10 @@ function nextAttempt(attempts) {
 
 async function reportStatuses(prisma) {
   if (process.env.GITHUB_REPORT_STATUSES !== 'true') return;
-  const base = new URL(process.env.NEXTAUTH_URL || '');
-  if (base.protocol !== 'https:') return;
+  const publicUrl = process.env.CLOUDSCALE_PUBLIC_URL || process.env.NEXTAUTH_URL;
+  if (!publicUrl || !URL.canParse(publicUrl)) return;
+  const base = new URL(publicUrl);
+  if (base.protocol !== 'https:' || base.username || base.password) return;
   await prisma.$transaction(async (tx) => {
     const items = await tx.$queryRaw`
       SELECT id, "projectId", "githubSource", "commitSha", "githubStatusAttempts",

@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { createDockerClient } from '../docker-client.js';
+import { createDockerClient, createRuntimeDockerClient, isolatedRuntimeConfig, healthProbeHost } from '../docker-client.js';
+
+describe('workload health retry routing', () => {
+  const inspect = IPAddress => ({ Name: '/deployment', NetworkSettings: { Networks: {
+    workloads: { IPAddress }, unrelated: { IPAddress: '10.1.2.3' },
+  } } });
+  it('uses fresh workload addresses only after a timeout in trusted-local mode', () => {
+    expect(healthProbeHost(inspect('172.24.0.9'), 'workloads', false)).toBe('deployment');
+    expect(healthProbeHost(inspect('172.24.0.9'), 'workloads', true)).toBe('172.24.0.9');
+    expect(healthProbeHost(inspect('172.24.0.9'), 'workloads', true, false)).toBe('deployment');
+    expect(healthProbeHost(inspect('172.24.0.9'), 'absent', true)).toBe('deployment');
+  });
+  it.each(['169.254.169.254', '127.0.0.1', '8.8.8.8', '10.0.0.1@other', '172.32.0.1'])('rejects an unexpected address %s', value => {
+    expect(healthProbeHost(inspect(value), 'workloads', true)).toBe('deployment');
+  });
+});
 
 describe('createDockerClient', () => {
   it('defaults to the local unix socket path', () => {
@@ -24,5 +39,15 @@ describe('createDockerClient', () => {
 
   it('rejects unsupported DOCKER_HOST protocols', () => {
     expect(() => createDockerClient({ DOCKER_HOST: 'ftp://builder.internal:21' })).toThrow(/Unsupported DOCKER_HOST/);
+  });
+
+  it('requires an explicitly configured isolated runtime and forbids inherited socket access', () => {
+    expect(() => createRuntimeDockerClient({ CLOUDSCALE_EXECUTION_MODE: 'isolated' })).toThrow(/explicit isolated runtime/);
+    expect(() => createRuntimeDockerClient({ CLOUDSCALE_EXECUTION_MODE: 'isolated', DOCKER_HOST: 'unix:///var/run/docker.sock' })).toThrow(/must not inherit/);
+    expect(() => isolatedRuntimeConfig({ CLOUDSCALE_RUNTIME_DOCKER_HOST: 'http://runtime.internal' })).toThrow(/HTTPS/);
+    expect(() => isolatedRuntimeConfig({ CLOUDSCALE_RUNTIME_DOCKER_HOST: 'https://runtime.internal' })).toThrow(/mutual TLS/);
+    expect(isolatedRuntimeConfig({ CLOUDSCALE_RUNTIME_DOCKER_HOST: 'https://runtime.internal:2376', CLOUDSCALE_RUNTIME_DOCKER_CERT_PATH: '/runtime-tls' })).toEqual({
+      DOCKER_HOST: 'https://runtime.internal:2376/', DOCKER_TLS_VERIFY: '1', DOCKER_CERT_PATH: '/runtime-tls',
+    });
   });
 });

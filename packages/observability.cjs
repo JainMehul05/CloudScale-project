@@ -1,6 +1,7 @@
 const { timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { performance } = require('node:perf_hooks');
+const { redisPassword } = require('./redis.cjs');
 
 const stateKey = Symbol.for('cloudscale.observability');
 const stages = new Set(['QUEUED', 'VALIDATING', 'CLONING', 'DETECTING', 'BUILDING', 'STARTING', 'HEALTH_CHECK', 'RUNNING', 'FAILED', 'STOPPED']);
@@ -13,7 +14,7 @@ const traceparent = /^00-[a-f0-9]{32}-[a-f0-9]{16}-0[01]$/;
 const buckets = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600];
 
 const protectedEnvironmentNames = [
-  'DATABASE_URL', 'REDIS_PASSWORD', 'CLOUDSCALE_DB_PASSWORD', 'NEXTAUTH_SECRET', 'AUTH_SECRET', 'AUTH_OTP_SECRET',
+  'DATABASE_URL', 'REDIS_PASSWORD', 'CLOUDSCALE_DB_PASSWORD', 'CLOUDSCALE_ACTION_SIGNING_SECRET', 'NEXTAUTH_SECRET', 'AUTH_SECRET', 'AUTH_OTP_SECRET',
   'CLERK_SECRET_KEY', 'CLERK_WEBHOOK_SIGNING_SECRET',
   'ENV_ENCRYPTION_KEY', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_WEBHOOK_SECRET',
   'GITHUB_OAUTH_CLIENT_SECRET', 'AUTH_GITHUB_SECRET', 'GOOGLE_CLIENT_SECRET', 'AUTH_GOOGLE_SECRET',
@@ -24,7 +25,10 @@ function redactText(input, values = []) {
   let text = String(input);
   if (text.length > 65536) return '[oversized record omitted]';
   text = text.replace(/\0/g, '');
-  const secrets = [...values, ...protectedEnvironmentNames.map(name => process.env[name])]
+  // Redis credentials are commonly mounted rather than stored in the environment.
+  let mountedRedisPassword;
+  try { mountedRedisPassword = redisPassword(); } catch { /* connection setup reports invalid configuration */ }
+  const secrets = [...values, mountedRedisPassword, ...protectedEnvironmentNames.map(name => process.env[name])]
     .filter(value => typeof value === 'string' && value.length >= 4)
     .sort((a, b) => b.length - a.length);
   for (const value of new Set(secrets)) {

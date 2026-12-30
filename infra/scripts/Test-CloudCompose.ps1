@@ -9,6 +9,9 @@ $envFile = Join-Path $fixture 'fixture.env'
 $tlsConfig = (Join-Path $fixture 'Caddyfile').Replace('\', '/')
 $override = Join-Path $fixture 'compose.fixture.yml'
 $generateKey = { [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N') }
+$redisSecret = Join-Path $fixture 'redis.secret'
+[IO.File]::WriteAllText($redisSecret, (& $generateKey))
+$socketGroup = if ($env:CLOUDSCALE_DOCKER_SOCKET_GID) { $env:CLOUDSCALE_DOCKER_SOCKET_GID } else { '0' }
 [IO.File]::WriteAllLines($envFile, @(
     'NEXTAUTH_URL=https://cloudscale.example.test',
     'CLOUDSCALE_DOMAIN=cloudscale.example.test',
@@ -16,6 +19,7 @@ $generateKey = { [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N
     'CLOUDSCALE_RELEASE_ID=fixture',
     "GITHUB_WEBHOOK_SECRET=$(& $generateKey)",
     "CLOUDSCALE_DB_PASSWORD=$(& $generateKey)",
+    "CLOUDSCALE_REDIS_SECRET_FILE=$($redisSecret.Replace('\', '/'))",
     "NEXTAUTH_SECRET=$(& $generateKey)",
     "ENV_ENCRYPTION_KEY=$(& $generateKey)"
 ))
@@ -25,6 +29,8 @@ $site = '{$CLOUDSCALE_DOMAIN} {' + [char]10 + '    tls internal'
 [IO.File]::WriteAllText($override, @"
 services:
   worker:
+    group_add: !override
+      - "$socketGroup"
     environment:
       CLOUDSCALE_EXECUTION_MODE: trusted-local
       DOCKER_HOST: unix:///var/run/docker.sock
@@ -63,7 +69,7 @@ try {
     Invoke-Compose config --quiet
     $rendered = ((Invoke-Compose config --format json) -join [Environment]::NewLine) | ConvertFrom-Json
     if ($rendered.services.worker.environment.CLOUDSCALE_EXECUTION_MODE -ne 'trusted-local' -or
-        @($rendered.services.worker.volumes | Where-Object { $_.target -eq '/run/cloudscale-builder-tls' }).Count -ne 0) {
+        @($rendered.services.worker.volumes | Where-Object { $_.target -in @('/run/cloudscale-builder-tls', '/run/cloudscale-runtime-tls') }).Count -ne 0) {
         throw 'The disposable cloud Compose fixture must explicitly select trusted-local mode without builder credentials.'
     }
     Invoke-Compose pull postgres redis proxy
@@ -79,8 +85,7 @@ try {
     if (($health | ConvertFrom-Json).checks.database -ne 'ok') { throw 'Database health check failed through HTTPS.' }
     Expect-HttpStatus $port GET '/api/health' 403
     Expect-HttpStatus $port POST '/api/github/webhook' 401
-    $redisReply = Invoke-Compose exec -T redis redis-cli ping
-    if ($redisReply -ne 'PONG') { throw 'Redis did not respond.' }
+    Invoke-Compose exec -T redis sh /usr/local/bin/cloudscale-redis-auth --ping
     Invoke-Compose restart worker
     Invoke-Compose up -d --wait --wait-timeout 120 worker
     Invoke-Compose logs --tail 10 worker
@@ -105,7 +110,7 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Test image removal failed: $tag" }
         }
     }
-    Remove-Item -LiteralPath $envFile, $tlsConfig, $override
+    Remove-Item -LiteralPath $envFile, $tlsConfig, $override, $redisSecret
     Remove-Item -LiteralPath $fixture
 }
 Write-Host 'PASS Phase 6A Compose and isolated teardown'

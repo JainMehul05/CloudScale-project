@@ -3,6 +3,7 @@ import Redis from "ioredis";
 import { Client } from "pg";
 import { prisma } from "@/lib/prisma";
 import { metrics } from "@/lib/telemetry";
+import { redisConnectionOptions } from "../../../../packages/redis.cjs";
 
 async function pingDatabase() {
   const connectionString = process.env.DATABASE_URL;
@@ -23,8 +24,7 @@ async function pingDatabase() {
 
 async function pingRedis() {
   const client = new Redis({
-    host: process.env.REDIS_HOST ?? "localhost",
-    port: Number(process.env.REDIS_PORT ?? 6379),
+    ...redisConnectionOptions(),
     connectTimeout: 1000,
     commandTimeout: 1000,
     enableOfflineQueue: false,

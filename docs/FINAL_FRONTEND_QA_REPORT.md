@@ -1,5 +1,15 @@
 # CloudScale Final Release — Frontend, Responsive & Accessibility QA Report
 
+## Definitive regression
+
+The production build preserved the approved authentication clip and the three protected source files relative to f3646f1. Verified interactive lifecycle progress 0 → 0.8015 → 0, stages 0 → 4 → 0. The only presentation change scoped light-mode text and button colors to Copilot remediation. Inspection of the 320 px real rollback screenshot revealed a low-contrast message and refresh control. The corrected screenshot and a dedicated result-state axe scan passed. Four Copilot widths, the empty-log state, public page and Clerk sign-in reported no automated findings. The auth video advanced, mobile registration fit, and no browser errors were reported in the public run.
+
+Default headless Edge measured a ready scene, LCP 1400 ms, CLS 0.030, four long tasks with 116 ms maximum, 88 ms sampled auth interaction, and 812 ms from auth navigation to video playback. JavaScript heap samples were 14.1 MB before scrolling and 9.4 MB afterwards. Approximately 135 requestAnimationFrame callbacks/s were observed over 5.5 seconds. Callbacks are not rendered GPU frame counts. A separate forced SwiftShader run with other workloads active was much slower at 5.2 callbacks/s, 3008 ms LCP and 1220 ms longest task. A cold public check during builds measured LCP 4764 ms. These single-machine observations cannot establish mobile GPU or real-user performance. Preserve reduced-motion and static fallbacks. Physical Safari, assistive technology and device review remain external checks.
+
+See [release acceptance](FINAL_RELEASE_ACCEPTANCE_REPORT.md) for revision scope. Evidence under D:/CloudScale-workspace/test-artifacts/definitive-final-release includes frontend-regression, frontend-auth, ai-copilot/contrast, observability and performance/frontend-default.log.
+
+## Earlier acceptance record
+
 - **Date:** 2026-12-30 (IST)
 - **Browser engine:** Microsoft Edge `159.0.4402.78` (Playwright headless + SwiftShader WebGL2)
 - **Standards tested:** `axe-core` WCAG `2A`, `2AA`, `2.1AA`, `2.2AA` + horizontal overflow + console/page/network errors + keyboard navigation

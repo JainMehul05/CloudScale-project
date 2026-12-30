@@ -26,7 +26,11 @@ type BoundProposal = {
 };
 
 export function confirmationToken(p: BoundProposal): string {
-  const key = process.env.NEXTAUTH_SECRET;
+  const dedicated = process.env.CLOUDSCALE_ACTION_SIGNING_SECRET;
+  if (dedicated && dedicated.length < 32) {
+    throw new ActionError(503, "Action approvals are unavailable.");
+  }
+  const key = dedicated || process.env.NEXTAUTH_SECRET;
   if (!key) throw new ActionError(503, "Action approvals are unavailable.");
   return createHmac("sha256", key).update(JSON.stringify([
     "cloudscale/copilot/action/v1", p.id, p.userId, p.projectId, p.deploymentId,

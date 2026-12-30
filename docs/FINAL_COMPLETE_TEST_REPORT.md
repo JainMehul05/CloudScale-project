@@ -1,6 +1,6 @@
 # CloudScale — Final Complete Test & Verification Report (Phases 1–8)
 
-> **Reconciliation note (2026-12-30):** This historical report captured the `2026-12-29` pass (prior to `eae90dc` CI fixes and the final release acceptance pass). For the authoritative latest status — including `eae90dc` green GitHub Actions CI (`52589145824`, `52589145864`), real Ollama `qwen3` `24/24` evaluation, Clerk-native 2-tenant E2E + Svix webhooks, `k6` load testing (`1,778` requests), 12-route `0/0` Dark/Light axe-core QA, `251/251` unit tests, and `42` total obsolete files removed — see [FINAL_RELEASE_ACCEPTANCE_REPORT.md](FINAL_RELEASE_ACCEPTANCE_REPORT.md).
+> **Reconciliation note (2026-12-30):** This historical report captured the `2026-12-29` pass (prior to `eae90dc`, `3ed10f7`, and the definitive hardening pass). For the authoritative latest status — including **`278/278` unit tests** (`204` web + `74` worker, `46` files), authenticated Redis ACL + AOF, non-root UID 1000 containers, **`Full-recheck`/`Browser`/`Phase5Browser`/`Phase7-fixed`/`Phase6A` Compose** passes, **Clerk-native real-model `Phase8` browser workflow + rollback**, `14` migration directories (`16` rows in the long-lived local `_prisma_migrations` table: `15` finished + `1` rolled back), `minimatch` patch (`0` vulnerabilities), `k6` baseline snapshot, and `42` obsolete files removed — see [FINAL_RELEASE_ACCEPTANCE_REPORT.md](FINAL_RELEASE_ACCEPTANCE_REPORT.md).
 
 **Date:** 2026-12-29  
 **Repository:** `D:\CloudScale-project` (`https://github.com/JainMehul05/CloudScale-project`)  

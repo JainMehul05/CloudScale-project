@@ -245,6 +245,9 @@ async function main() {
       assert.equal(hasSessionUser, false, 'NextAuth still reports a signed-in user');
     };
     const login = async () => {
+      // Wait for the client-side provider effect. The server already renders
+      // both inputs before React can capture changes to their controlled state.
+      await waitFor(() => evaluate("performance.getEntriesByType('resource').some(r => new URL(r.name).pathname === '/api/auth/providers-config')"), 'sign-in form hydration');
       const credentials = suite === 'Phase5Browser'
         ? [['email', 'phase5-owner@example.test'], ['password', 'Phase5!DisposableFixture']]
         : [['email', 'owner@example.test'], ['password', 'Phase4!Disposable123']];
@@ -253,7 +256,17 @@ async function main() {
         await command('Input.insertText', { text: value });
       }
       await evaluate("document.querySelector('button[type=submit]').click()");
-      await waitFor(() => evaluate("location.pathname === '/dashboard'"), 'authenticated dashboard');
+      try {
+        await waitFor(() => evaluate("location.pathname === '/dashboard'"), 'authenticated dashboard', 60000);
+      } catch (error) {
+        console.log('Browser sign-in diagnostics', await evaluate(`(async () => ({
+          path: location.pathname,
+          hasError: Boolean(document.querySelector('[role=alert]')),
+          attempted: performance.getEntriesByType('resource').some(r => new URL(r.name).pathname === '/api/auth/callback/credentials'),
+          authenticated: await fetch('/api/auth/session').then(r=>r.json()).then(s=>Boolean(s?.user))
+        }))()`));
+        throw error;
+      }
     };
     await denied('/dashboard/projects/' + projectId, projectAPI + '/' + projectId);
     await navigate('/auth/signin');

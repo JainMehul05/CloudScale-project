@@ -297,6 +297,43 @@ async function checkRealCopilot(owner, other, project, restored) {
   console.log('PASS real local Copilot health failure, healthy workload, tenant isolation, resource sampling, provider outage and recovery');
 }
 
+// A separate production pair permits a real browser approval without weakening
+// the ineligible manual-build fixture or mutating an existing user's workload.
+async function seedBrowserRecovery(owner) {
+  state.tip = firstSha;
+  state.access = true;
+  saveState();
+  const project = await expectResponse(owner, '/api/projects', 201, 'POST', {
+    name: run + '-browser-recovery', githubRepo: repository, branch: 'main',
+  });
+  const projectPath = '/api/projects/' + project.id;
+  await expectResponse(owner, projectPath + '/github', 200, 'PUT', {
+    installationId: '101', repositoryId: '202', productionBranch: 'main', autoDeploy: true, previews: true,
+  });
+  const envPath = projectPath + '/env';
+  await expectResponse(owner, envPath, 201, 'POST', { environment: 'PRODUCTION', key: 'PHASE5_CANARY', value: productionCanary });
+  const source = await deployed(owner, await push(firstSha), firstSha, 'CloudScale Phase 4 fixture', 'PRODUCTION');
+  state.tip = secondSha;
+  saveState();
+  const variable = await expectResponse(owner, envPath, 201, 'POST', { key: 'PHASE8_FAIL_HEALTH', value: '1' });
+  try {
+    const deliveryId = await push(secondSha);
+    const failed = await waitFor(async () => {
+      const row = await prisma.deployment.findFirst({ where: { githubDeliveryId: deliveryId, projectId: project.id } });
+      assert.notEqual(row?.status, 'RUNNING', 'Failure fixture must not be promoted');
+      return row?.status === 'FAILED' ? row : null;
+    }, 'browser remediation health check failure');
+    assert.match(failed.logs, /HEALTH_CHECK failed/);
+    console.log('PHASE8_RECOVERY_ID=' + failed.id);
+    console.log('PHASE8_RECOVERY_SOURCE_ID=' + source.id);
+  } finally {
+    const removed = await expectResponse(owner, envPath + '/' + variable.id, 200, 'DELETE');
+    assert.equal(removed.success, true);
+  }
+  assert.equal(await (await owner('/deployments/' + source.id)).text(), 'CloudScale Phase 4 fixture');
+  console.log('PASS disposable browser rollback fixture retains healthy original');
+}
+
 async function main() {
   assert.match(run, /^cloudscale-phase4-[a-f0-9]{12}$/);
   saveState();
@@ -312,8 +349,11 @@ async function main() {
     }, 'controlled Docker build failure');
     console.log('PHASE8_BUILD_ID=' + project.lastDeploymentId);
     console.log('PROJECT_ID=' + project.id);
+    await seedBrowserRecovery(owner);
     return;
   }
+  const preferences = '/api/auth/notification-preferences';
+  await expectResponse(owner, preferences, 200, 'PATCH', { deploymentNotifications: true });
   const project = await expectResponse(owner, '/api/projects', 201, 'POST', { name: run, githubRepo: repository, branch: 'main' });
   const projectPath = '/api/projects/' + project.id;
   const integration = projectPath + '/github';
@@ -344,6 +384,17 @@ async function main() {
     const row = await prisma.deployment.findUnique({ where: { id: project.lastDeploymentId } });
     return row?.status === 'RUNNING';
   }, 'initial manual workload');
+  await waitFor(async () => {
+    const settings = await expectResponse(owner, preferences, 200);
+    return settings.deliveries.some(item => item.projectName === run && item.outcome === 'RUNNING' && item.state === 'SENT');
+  }, 'worker notification delivery');
+  const delivered = await fetch('http://mail:8025/?email=phase5-owner@example.test');
+  assert.equal(delivered.status, 200);
+  assert.ok((await delivered.text()).includes('/dashboard/deployments/' + project.lastDeploymentId));
+  assert.equal((await fetch('http://mail:8025/?email=phase5-other@example.test')).status, 404);
+  assert.deepEqual((await expectResponse(other, preferences, 200)).deliveries, []);
+  await expectResponse(owner, preferences, 200, 'PATCH', { deploymentNotifications: false });
+  console.log('PASS opt-in deployment delivery to owner through local HTTP sink and tenant isolation');
   state.unavailable = true;
   state.statusUnavailable = true;
   saveState();
@@ -437,9 +488,12 @@ async function main() {
   await expectResponse(owner, integration, 200, 'PUT', settings);
   const beforeDisconnect = await deployed(owner, await pull(7, 'reopened'), secondSha, 'CloudScale Phase 5 second revision', 'PREVIEW');
   await expectResponse(owner, integration, 204, 'DELETE');
+  assert.equal(await prisma.notificationDelivery.count({ where: { userId: 'phase5-owner' } }), 1);
+  console.log('PASS disabled preferences suppress subsequent deployments');
   await cleaned(owner, beforeDisconnect);
   assert.equal((await owner('/deployments/' + restored.id)).status, 200);
   console.log('PASS fork denial, preview env isolation, update, close, reopen, supersession, revocation and disconnect');
+  if (process.env.CLOUDSCALE_PHASE8_FIXTURE === '1') await seedBrowserRecovery(owner);
   console.log('PROJECT_ID=' + project.id);
 }
 

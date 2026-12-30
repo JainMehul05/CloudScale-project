@@ -12,7 +12,7 @@ const mask = "[redacted]";
 export function redact(input: string, knownValues: string[] = []): string {
   const protectedValues = [
     ...knownValues, process.env.DATABASE_URL, process.env.REDIS_PASSWORD, process.env.CLOUDSCALE_DB_PASSWORD,
-    process.env.NEXTAUTH_SECRET, process.env.AUTH_SECRET, process.env.AUTH_OTP_SECRET,
+    process.env.CLOUDSCALE_ACTION_SIGNING_SECRET, process.env.NEXTAUTH_SECRET, process.env.AUTH_SECRET, process.env.AUTH_OTP_SECRET,
     process.env.CLERK_SECRET_KEY, process.env.CLERK_WEBHOOK_SIGNING_SECRET,
     process.env.ENV_ENCRYPTION_KEY, process.env.GITHUB_APP_PRIVATE_KEY,
     process.env.GITHUB_WEBHOOK_SECRET, process.env.CLOUDSCALE_METRICS_TOKEN,

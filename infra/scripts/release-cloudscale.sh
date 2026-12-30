@@ -24,7 +24,9 @@ if [[ $action == install ]]; then
   staging=$(mktemp -d "$root/releases/.incoming.XXXXXXXX")
   trap 'rm -r -- "$staging"' EXIT
   # Input is an operator-reviewed, checksum-pinned git archive from the CloudScale repository.
-  tar --extract --gzip --file "$2" --directory "$staging" --no-same-owner --no-same-permissions
+  # The staging parent stays private. Non-root services must read packaged code
+  # and migrations after Docker copies or mounts the individual subdirectories.
+  (umask 022; tar --extract --gzip --file "$2" --directory "$staging" --no-same-owner --no-same-permissions)
   [[ -f "$staging/docker-compose.yml" && -x "$staging/infra/scripts/release-cloudscale.sh" ]] ||
     die "Release archive is missing the CloudScale deployment files."
   mv -T -- "$staging" "$directory"
@@ -58,14 +60,39 @@ validate() {
   [[ $(printf '%s\n' '2.24.4' "$version" | sort -V | head -n 1) == '2.24.4' ]] ||
     die "Docker Compose 2.24.4 or newer is required."
   compose config --format json | python3 -c '
-import ipaddress, json, re, sys
-config = json.load(sys.stdin)["services"]
+import ipaddress, json, os, re, stat, sys
+data = json.load(sys.stdin)
+config = data["services"]
 web = config["web"]["environment"]
+worker = config.get("worker", {}).get("environment", {})
 proxy = config["proxy"]["environment"]
 database = config["postgres"]["environment"]
 keys = [web.get("NEXTAUTH_SECRET", ""), web.get("ENV_ENCRYPTION_KEY", ""), database.get("POSTGRES_PASSWORD", "")]
 if len(set(keys)) != 3 or any(not re.fullmatch(r"[0-9a-f]{64}", key) for key in keys):
     sys.exit("Configure three different 64-character hex values for database, session and encryption secrets.")
+action_key = web.get("CLOUDSCALE_ACTION_SIGNING_SECRET", "")
+if action_key and (not re.fullmatch(r"[0-9a-f]{64}", action_key) or action_key in keys):
+    sys.exit("CLOUDSCALE_ACTION_SIGNING_SECRET must be a distinct 64-character hex value when configured.")
+redis_secret = data.get("secrets", {}).get("cloudscale_redis", {}).get("file", "")
+if not redis_secret:
+    sys.exit("Configure CLOUDSCALE_REDIS_SECRET_FILE.")
+if os.path.islink(redis_secret) or not os.path.isfile(redis_secret):
+    sys.exit("CLOUDSCALE_REDIS_SECRET_FILE must be a regular non-symlink file.")
+st = os.stat(redis_secret)
+if st.st_mode & 0o007:
+    sys.exit("CLOUDSCALE_REDIS_SECRET_FILE must not be world-readable.")
+if not ((st.st_uid == 1000 and st.st_mode & stat.S_IRUSR) or (st.st_gid == 1000 and st.st_mode & stat.S_IRGRP)):
+    sys.exit("CLOUDSCALE_REDIS_SECRET_FILE must be readable by UID/GID 1000 (node).")
+with open(redis_secret, "r", encoding="utf-8") as fh:
+    rval = fh.read().strip()
+if len(rval) < 16 or rval in keys or (action_key and rval == action_key):
+    sys.exit("CLOUDSCALE_REDIS_SECRET_FILE must be at least 16 chars and distinct from other platform secrets.")
+if worker.get("CLOUDSCALE_EXECUTION_MODE") == "isolated":
+    mounts = {m.get("target"): m.get("source", "") for m in config.get("worker", {}).get("volumes", [])}
+    for target in ("/run/cloudscale-builder-tls", "/run/cloudscale-runtime-tls"):
+        src = mounts.get(target, "")
+        if not src or os.path.islink(src) or not os.path.isdir(src):
+            sys.exit(f"Configure a non-symlink TLS directory for {target} in isolated execution mode.")
 domain = proxy.get("CLOUDSCALE_DOMAIN", "")
 if (len(domain) > 253 or
     not re.fullmatch(r"(?:(?!-)[a-z0-9-]{1,63}(?<!-)\.)+[a-z]{2,63}", domain)):

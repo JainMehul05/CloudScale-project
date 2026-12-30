@@ -1,15 +1,16 @@
 import { isIP } from "node:net";
 import { randomUUID } from "node:crypto";
 import { Redis } from "ioredis";
+import { redisConnectionOptions } from "../../../../packages/redis.cjs";
 
 // A Redis script admits each request atomically within its sliding window.
 
 const redis = new Redis({
-  host: process.env.REDIS_HOST || "localhost",
-  port: parseInt(process.env.REDIS_PORT || "6379", 10),
+  ...redisConnectionOptions(),
   lazyConnect: true,
   maxRetriesPerRequest: 1,
 });
+redis.on("error", () => console.warn("[RateLimit] Redis connection error."));
 
 export interface RateLimitConfig {
   key: string;
@@ -64,8 +65,8 @@ export async function checkRateLimit(config: RateLimitConfig): Promise<RateLimit
       resetMs,
       ...(!admitted && { retryAfterMs: resetMs }),
     };
-  } catch (error) {
-    console.error("[RateLimit] Redis error, rejecting request:", error);
+  } catch {
+    console.error("[RateLimit] Redis error, rejecting request.");
     return {
       success: false,
       limit: config.limit,

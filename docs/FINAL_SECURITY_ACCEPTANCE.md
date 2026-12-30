@@ -1,5 +1,13 @@
 # CloudScale Final Security Acceptance Report
 
+## Definitive verification
+
+See [release acceptance](FINAL_RELEASE_ACCEPTANCE_REPORT.md) for the current revision. Source and runtime were independently reviewed twice (`PASS WITH NOTES`; all confirmed local defects repaired and unit-verified at `278/278` tests). Follow-up security hardening added IPv6 / IPv4-mapped IPv6 blocking and stream cleanup in `isolated-builder.js`, gated the RFC 1918 health-check fallback out of `isolated` mode, latched `timedOut`, reset GitHub status retry fields in `reconcile-interrupted.js`, rejected credentialed `publicUrl` in `github-deployments.js`, enforced a 32-char minimum on `CLOUDSCALE_ACTION_SIGNING_SECRET`, excluded `**/*.key` and TLS dirs from `.dockerignore`, and extended `release-cloudscale.sh` preflight checks for the Redis secret file, action signing key, and `isolated` TLS mount dirs. Windows secret readability, authenticated Redis queues, invalid-password rejection, snapshot-safe migration, isolated Linux archive permissions, non-root identities, dropped capabilities and explicit runtime boundaries were checked. The worker passed a Docker ping. No socket or Docker host was available to web. The default Redis user has broad permissions (`+@all`) over plaintext internal TCP for BullMQ; restrict it to private platform services. Both full and production npm audits returned zero findings after updating minimatch. These checks cannot guarantee that the code or Git history contains no secrets.
+
+Clerk remains authoritative. The browser harness uses test keys only and validates internal identity. Seven legacy mutation routes returned 410. External integration configuration was absent. Retain explicit rollback-only dependencies until independent recovery and cutover sign-off. No public execution or production isolation claim is made. Review [owner actions](FINAL_REMAINING_TASKS.md) for history rotation and installation decisions.
+
+## Earlier acceptance record
+
 - **Date:** 2026-12-30 (IST)
 - **Baseline reviewed:** `eae90dc660e4570f894a7e0bc6a417127e6183fe` (plus verified repairs in this release pass)
 - **Review mode:** Independent read-only security review + live runtime/header/Clerk-native E2E verification + `npm audit`
@@ -18,8 +26,8 @@
 | ID | Severity | Domain | Original Finding | Current Status |
 | --- | --- | --- | --- | --- |
 | SEC-01 | High (Release Blocker for Public Hostile Multi-Tenancy) | Container Isolation | `cloudscale_worker` mounts `/var/run/docker.sock` in `trusted-local` mode; workloads share kernel and add `CHOWN`/`DAC_OVERRIDE`/`SETGID`/`SETUID`. | **DEFERRED / GATED** (`CLOUDSCALE_PUBLIC_EXECUTION=1` rejected; AWS Compose strips socket in `isolated` mode) |
-| SEC-02 | Medium | Redis Network Auth | Local/AWS Compose `redis-server` has no `requirepass`/ACL. | **OPEN (Backlog)** |
-| SEC-03 | Medium | Container Hardening | Platform Dockerfiles omit non-root `USER`; compose services omit `read_only`/`cap_drop`/`no-new-privileges`; `node:24-alpine` unpinned by digest. | **OPEN (Backlog)** |
+| SEC-02 | Medium | Redis network authentication | ACL hash with a mounted credential shared by dedicated platform clients. | **CLOSED** by live migration, anonymous and wrong-password denial, PING, queue, pub/sub and restart probes. |
+| SEC-03 | Medium | Platform containers | UID 1000, ALL capabilities dropped, no-new-privileges, bounded logs and processes. | **Core controls verified.** Read-only filesystems and digest pinning remain optional follow-up. |
 | SEC-04 | Medium | SSRF / Transport | `email.ts` `VERIFICATION_MAIL_ENDPOINT` lacked HTTPS/loopback check. | **FIXED** (mirrors `deployment-notifications.js` + blocks `169.254.*` & `metadata.google.internal`) |
 | SEC-05 | Medium | Git Protocol | `git-repository.js` commit-fetch path inherits `GIT_ALLOW_PROTOCOL`. | **OPEN / DOCUMENTED** (kept flexible for local `file://` test fixture; prod `validateRepoUrl` enforces `https://github.com`) |
 | SEC-06 | Medium | Browser Headers / CSP | Missing HTTP security headers in `next.config.ts` and `Caddyfile`. | **PARTIALLY FIXED** (`nosniff`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`, HSTS `includeSubDomains` added; strict CSP nonce policy remains backlog) |

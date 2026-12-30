@@ -101,7 +101,8 @@ async function handlePUT(request: Request, context: Context) {
 
 async function handleDELETE(request: Request, context: Context) {
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(process.env.NEXTAUTH_URL || request.url).origin) {
+  const base = process.env.CLOUDSCALE_PUBLIC_URL || process.env.NEXTAUTH_URL || request.url;
+  if (origin && (!URL.canParse(base) || origin !== new URL(base).origin)) {
     return Response.json({ error: "Invalid request origin" }, { status: 403 });
   }
   const result = await ownedProject(context);

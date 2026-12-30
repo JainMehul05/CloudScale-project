@@ -7,7 +7,8 @@ const prisma = new PrismaClient();
 const origin = process.env.NEXTAUTH_URL;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const [repository, branch, run] = process.argv.slice(2);
-const redis = new Redis({ host: 'redis', maxRetriesPerRequest: 1 });
+const { redisConnectionOptions } = require('/app/packages/redis.cjs');
+const redis = new Redis({ ...redisConnectionOptions(), maxRetriesPerRequest: 1 });
 async function probe(endpoint, body) {
   const response = await fetch('http://dockerprobe:8026' + endpoint, {
     method: 'POST',

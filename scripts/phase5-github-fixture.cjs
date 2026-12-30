@@ -12,7 +12,7 @@ const statePath = '/fixtures/github-state.json';
 
 globalThis.fetch = async (input, options) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-  if (process.env.CLOUDSCALE_PHASE8_FIXTURE === '1' && url.origin === 'http://host.docker.internal:11434' &&
+  if (['1', 'browser'].includes(process.env.CLOUDSCALE_PHASE8_FIXTURE) && url.origin === 'http://host.docker.internal:11434' &&
       JSON.parse(readFileSync(statePath, 'utf8')).ollamaUnavailable) return new Response(null, { status: 503 });
   if (url.origin !== 'https://api.github.com') return transport(input, options);
   const state = JSON.parse(readFileSync(statePath, 'utf8'));

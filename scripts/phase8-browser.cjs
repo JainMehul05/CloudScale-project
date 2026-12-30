@@ -4,6 +4,17 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const studio = process.env.CLOUDSCALE_STUDIO_TOOLS || 'D:/Codex-Creative-Studio/tools';
 const { chromium } = require(path.join(studio, 'node_modules/playwright'));
+const { createClerkFixture } = require('./phase8-clerk-fixture.cjs');
+
+// Long GPU runs may span several short-lived Clerk session tokens. Wait for
+// the SDK to finish refreshing before a full document navigation in headless Chromium.
+async function refreshSession(page, base) {
+  await page.waitForFunction(() => Boolean(window.Clerk?.loaded && window.Clerk.session));
+  const active = await page.evaluate(async () => Boolean(await window.Clerk.session.getToken({ skipCache: true })));
+  assert.ok(active, 'Clerk session refresh failed');
+  const session = await page.request.get(base + '/api/auth/session');
+  assert.equal((await session.json())?.user?.id, 'phase5-owner');
+}
 
 async function checkWidth(page) {
   // Allow reflow and any exit animation after changing viewport or focus.
@@ -88,12 +99,59 @@ async function reviewMonitoringLabels(page, base, deploymentId) {
   console.log('PASS distinct release labels and destinations for same-project workload samples');
 }
 
+async function realRecovery(page, base, deploymentId, sourceId, fixture, evidence) {
+  await page.goto(base + '/dashboard/deployments/' + deploymentId + '/copilot');
+  await page.getByRole('textbox', { name: 'Your question' }).fill('Which health check failed? Cite what the worker observed.');
+  await page.getByRole('button', { name: 'Investigate' }).click();
+  await page.getByRole('heading', { name: 'What to check next' }).waitFor({ timeout: 150000 });
+  const transcript = await page.locator('article').innerText();
+  assert.match(transcript, /health.check|unhealthy/i);
+  assert.match(transcript, /\[E\d+\]/);
+  await page.getByRole('button', { name: 'Review available actions' }).click();
+  const options = await page.request.get(base + '/api/copilot/actions?deploymentId=' + deploymentId);
+  assert.equal(options.status(), 200);
+  const rollback = (await options.json()).options.find(option => option.action === 'rollback' && option.sourceDeploymentId === sourceId);
+  assert.ok(rollback?.revision, 'Real rollback source missing');
+  await page.getByRole('button', { name: /Rebuild a previous production revision/ }).click();
+  await page.locator('.copilot-proposal').getByText(rollback.revision, { exact: true }).waitFor();
+  await page.locator('.copilot-actions').screenshot({ path: path.join(evidence, 'copilot-real-rollback-proposal.png') });
+  const decision = page.waitForResponse(
+    response => response.request().method() === 'POST' && /\/api\/copilot\/actions\/[a-f0-9-]{36}$/.test(new URL(response.url()).pathname),
+    { timeout: 30000 },
+  );
+  await page.getByRole('button', { name: 'Approve rollback', exact: true }).click();
+  const response = await decision;
+  assert.equal(response.status(), 200);
+  const result = await response.json();
+  assert.equal(result.state, 'QUEUED');
+  assert.match(result.resultDeploymentId, /^[a-f0-9-]{36}$/);
+  await page.getByText('Replacement passed its health check and is running.', { exact: true }).waitFor({ timeout: 210000 });
+  await page.screenshot({ path: path.join(evidence, 'copilot-real-rollback-running.png') });
+  await page.addScriptTag({ path: path.join(studio, 'node_modules/axe-core/axe.min.js') });
+  const resultContrast = await page.evaluate(async () => (await window.axe.run('.copilot-actions', {
+    runOnly: { type: 'rule', values: ['color-contrast'] },
+  })).violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })));
+  await fs.writeFile(path.join(evidence, 'rollback-contrast.json'), JSON.stringify(resultContrast));
+  assert.deepEqual(resultContrast, []);
+  const workload = await page.request.get(base + '/deployments/' + result.resultDeploymentId);
+  assert.equal(workload.status(), 200);
+  assert.equal(await workload.text(), 'CloudScale Phase 4 fixture');
+  const verified = fixture.audit(deploymentId, sourceId, result.resultDeploymentId);
+  return { realInference: true, action: 'rollback', recoveredWorkload: true, ...verified };
+}
+
 async function main() {
-  const [executablePath, base, deploymentId] = process.argv.slice(2);
+  const [executablePath, base, deploymentId, postgresContainer, run, recoveryId, recoverySourceId, fixtureStateFile] = process.argv.slice(2);
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.match(deploymentId, /^[a-f0-9-]{36}$/);
+  assert.match(recoveryId, /^[a-f0-9-]{36}$/);
+  assert.match(recoverySourceId, /^[a-f0-9-]{36}$/);
+  const fixtureState = path.resolve(fixtureStateFile);
+  assert.equal(path.basename(fixtureState), 'github-state.json');
+  assert.equal(path.basename(path.dirname(fixtureState)), run);
   const evidence = process.env.CLOUDSCALE_PHASE8_EVIDENCE || 'D:/CloudScale-workspace/test-artifacts/phase8';
   await fs.mkdir(evidence, { recursive: true });
+  const fixture = createClerkFixture(postgresContainer, run, evidence);
   const browser = await chromium.launch({ executablePath, headless: true });
   const record = process.env.CLOUDSCALE_PHASE8_RECORD === '1';
   const context = await browser.newContext({
@@ -105,15 +163,14 @@ async function main() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.name));
     page.on('response', res => {
-      if (res.status() >= 400 && !res.url().includes('favicon')) {
-        console.warn(`HTTP ${res.status()} ${res.request().method()} ${res.url()}`);
+      if (res.status() >= 400 && res.url().startsWith(base) && !res.url().includes('favicon')) {
+        console.warn(`HTTP ${res.status()} ${res.request().method()} ${new URL(res.url()).pathname}`);
       }
     });
-    await page.goto(base + '/auth/signin');
-    await page.getByLabel('Email', { exact: true }).fill('phase5-owner@example.test');
-    await page.getByLabel('Password', { exact: true }).fill('Phase5!DisposableFixture');
-    await page.getByRole('button', { name: /^sign in$/i }).click();
-    await page.waitForURL(base + '/dashboard', { timeout: 20000 });
+    const owner = await fixture.create('phase5-owner');
+    const other = await fixture.create('phase5-other');
+    await fixture.signIn(page, base, owner);
+    console.log('PASS actual Clerk development session resolves preserved fixture application identity');
     const deployment = '/dashboard/deployments/' + deploymentId;
     const copilot = '/api/copilot?deploymentId=' + deploymentId;
     const savedLogs = base + '/api/deployments/' + deploymentId + '/logs?view=history';
@@ -152,9 +209,13 @@ async function main() {
     await question.fill('What Dockerfile instruction caused this build to fail? Cite the worker log.');
     await page.getByRole('button', { name: 'Investigate' }).click();
     await page.getByRole('status').filter({ hasText: 'Generating a local diagnosis' }).waitFor();
+    const cancelledPost = page.waitForResponse(
+      r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/copilot',
+      { timeout: 15000 }
+    ).catch(() => null);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByText('Investigation cancelled.').waitFor();
-    await page.waitForTimeout(2200);
+    await cancelledPost;
     assert.equal((await (await page.request.get(base + copilot)).json()).conversations.length, 0);
     await page.getByRole('button', { name: 'Retry question' }).click();
     await page.getByRole('heading', { name: 'What to check next' }).waitFor({ timeout: 150000 });
@@ -192,52 +253,89 @@ async function main() {
       scans.push({ width, violations });
       if (width !== 320) await page.screenshot({ path: path.join(evidence, 'copilot-' + width + '.png'), fullPage: width !== 1440 });
     }
-    await fs.writeFile(path.join(evidence, 'copilot-browser.json'), JSON.stringify({ transcript, scans, errors }, null, 2));
+    const evidenceReport = { authProvider: 'clerk', transcript, scans, errors };
     assert.deepEqual(errors, []);
     assert.ok(scans.every(scan => !scan.violations.length), JSON.stringify(scans));
-    await page.route('**/api/copilot', route => route.fulfill({ status: 503, json: { error: 'The local model is unavailable.' } }));
-    await page.getByRole('textbox', { name: 'Ask a follow-up' }).fill('Where should I check this instruction?');
-    await page.getByRole('button', { name: 'Investigate' }).click();
-    await page.getByText('The local model is unavailable.', { exact: true }).waitFor();
-    await page.unroute('**/api/copilot');
+    const normalProviderState = JSON.parse(await fs.readFile(fixtureState, 'utf8'));
+    try {
+      // Inject a provider transport failure inside the disposable server,
+      // exercise the real Copilot HTTP handler and retain its real history.
+      await fs.writeFile(fixtureState, JSON.stringify({ ...normalProviderState, ollamaUnavailable: true }));
+      await page.getByRole('textbox', { name: 'Ask a follow-up' }).fill('Where should I check this instruction?');
+      await page.getByRole('button', { name: 'Investigate' }).click();
+      await page.getByText('The local model could not finish. Check Ollama and the configured models, then retry.', { exact: true }).waitFor();
+      await page.screenshot({ path: path.join(evidence, 'copilot-provider-unavailable.png') });
+    } finally {
+      await fs.writeFile(fixtureState, JSON.stringify(normalProviderState));
+    }
     await page.getByRole('button', { name: 'Retry question' }).click();
     await page.locator('article').nth(1).waitFor({ timeout: 150000 });
+    evidenceReport.providerTransportOutageRecovery = 'PASS';
     page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'Delete conversation' }).click();
     await page.getByText('No saved questions for this deployment.').waitFor();
     assert.equal((await (await page.request.get(base + copilot)).json()).conversations.length, 0);
+    await refreshSession(page, base);
+    evidenceReport.recovery = await realRecovery(page, base, recoveryId, recoverySourceId, fixture, evidence);
+    await refreshSession(page, base);
     await reviewActions(page, base, deployment, deploymentId);
+    await refreshSession(page, base);
     await page.route(savedLogs, route => route.fulfill({ json: { logs: [] } }));
-    await page.setViewportSize({ width: 1440, height: 920 });
-    await page.goto(base + deployment);
-    await page.getByText('No log entries have been recorded.', { exact: true }).waitFor();
-    await page.addScriptTag({ path: path.join(studio, 'node_modules/axe-core/axe.min.js') });
-    const contrast = await page.evaluate(async () => (await window.axe.run({
-      runOnly: { type: 'rule', values: ['color-contrast'] },
-    })).violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })));
-    await fs.writeFile(path.join(evidence, 'deployment-empty-logs-axe.json'), JSON.stringify(contrast, null, 2));
-    assert.deepEqual(contrast, []);
+    try {
+      await page.setViewportSize({ width: 1440, height: 920 });
+      await page.goto(base + deployment);
+      await page.getByText('No log entries have been recorded.', { exact: true }).waitFor();
+      await page.addScriptTag({ path: path.join(studio, 'node_modules/axe-core/axe.min.js') });
+      const contrast = await page.evaluate(async () => (await window.axe.run({
+        runOnly: { type: 'rule', values: ['color-contrast'] },
+      })).violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })));
+      await fs.writeFile(path.join(evidence, 'deployment-empty-logs-axe.json'), JSON.stringify(contrast, null, 2));
+      assert.deepEqual(contrast, []);
+    } finally {
+      await page.unroute(savedLogs);
+    }
+    await refreshSession(page, base);
     await reviewMonitoringLabels(page, base, deploymentId);
+    await refreshSession(page, base);
+    const otherContext = await browser.newContext();
+    try {
+      const otherPage = await otherContext.newPage();
+      await fixture.signIn(otherPage, base, other);
+      assert.equal((await otherPage.request.get(base + copilot)).status(), 404);
+      const forbiddenLogs = await otherPage.request.get(savedLogs);
+      assert.equal(forbiddenLogs.status(), 403);
+      assert.deepEqual(await forbiddenLogs.json(), { error: 'Forbidden' });
+      assert.equal((await otherPage.request.get(base + '/api/copilot/actions?deploymentId=' + recoveryId)).status(), 404);
+      evidenceReport.clerkTenantIsolation = 'PASS';
+    } finally { await otherContext.close(); }
     const guest = await browser.newContext();
     try {
       assert.equal((await guest.request.get(base + copilot, { maxRedirects: 0 })).status(), 401);
       assert.equal((await guest.request.get(savedLogs, { maxRedirects: 0 })).status(), 401);
       const visitor = await guest.newPage();
       await visitor.goto(base + deployment + '/copilot', { waitUntil: 'commit' });
-      await visitor.waitForURL(/\/auth\/signin/, { waitUntil: 'commit' });
+      await visitor.waitForURL(/\/auth\/clerk\/sign-in/, { waitUntil: 'commit' });
     } finally { await guest.close(); }
     assert.deepEqual(errors, []);
+    await fs.writeFile(path.join(evidence, 'copilot-browser.json'), JSON.stringify(evidenceReport, null, 2));
     console.log('PASS Chromium real-model build diagnosis, cancellation, citation, history, delete and four axe scans');
   } catch (error) {
     await page.screenshot({ path: path.join(evidence, 'copilot-browser-failure.png'), fullPage: true }).catch(() => {});
     throw error;
   } finally {
-    await context.close();
-    if (record) {
-      await page.video().saveAs(path.join(evidence, 'copilot-real-model-and-approval-fixture.webm'));
-      await page.video().delete();
+    try {
+      try {
+        await context.close();
+        if (record) {
+          await page.video().saveAs(path.join(evidence, 'copilot-real-model-and-approval-fixture.webm'));
+          await page.video().delete();
+        }
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      await fixture.close();
     }
-    await browser.close();
   }
 }
 

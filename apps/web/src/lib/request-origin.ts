@@ -23,6 +23,6 @@ export function allowsRequestOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (origin === null) return true;
 
-  const configured = process.env.AUTH_URL || process.env.NEXTAUTH_URL;
+  const configured = process.env.CLOUDSCALE_PUBLIC_URL || process.env.AUTH_URL || process.env.NEXTAUTH_URL;
   return origin === url.origin || Boolean(configured && URL.canParse(configured) && origin === new URL(configured).origin);
 }

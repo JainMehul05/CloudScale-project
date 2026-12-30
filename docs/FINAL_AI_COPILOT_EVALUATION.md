@@ -1,10 +1,20 @@
 # CloudScale Final Release — Real-Model AI Copilot Evaluation
 
+## Definitive Clerk browser verification
+
+See [release acceptance](FINAL_RELEASE_ACCEPTANCE_REPORT.md) for the tested revision and [the run guide](GENAI-COPILOT.md#definitive-browser-acceptance). The focused production-image browser suite passed twice, most recently after improving light-mode rollback contrast. Both real Clerk development accounts were removed after each run, including the earlier failed attempts. No existing identity was reassigned. Disposable API setup uses explicit rollback mode before the switch to Clerk. Account session, tenant and guest checks run against the Clerk server.
+
+Real Qwen3 and All-MiniLM calls ran on local Ollama. The final three successful model calls took 11.05, 6.96 and 5.56 seconds. The cancelled call returned 499. Embedding calls included 6.78 ms and 111.35 ms. These are provider response times. Real worker failures produced the cited Dockerfile and health evidence. The test cancelled and retried, exercised an injected provider transport outage and retry through the real application handler, reloaded and deleted history, and approved a rollback. Verification required an APPROVED proposal, exactly one matching audit event, exact previous SHA, RUNNING status, and the expected proxied workload body. A different Clerk tenant received 404 for Copilot and action options and only a 403 Forbidden response for saved logs. Guests received 401.
+
+The simulated action button and telemetry-label controls were separate checks. GitHub transport used a fixture. The earlier 24-case evaluation is carried forward, including its limitations. Real inference and database checks were rerun. Evidence under D:/CloudScale-workspace/test-artifacts/definitive-final-release/ai-copilot/contrast includes copilot-browser.json, rollback-contrast.json, mobile proposal and completion PNGs, and the synthetic identity cleanup receipt.
+
+## Earlier acceptance record
+
 - **Date:** 2026-12-30 (IST)
 - **Ollama runtime:** Portable `ollama.exe` v`0.40.21` (`D:\CloudScale-workspace\bin\ollama-v0.40.21\ollama.exe`), bound strictly to loopback `127.0.0.1:11434`, `OLLAMA_NO_CLOUD=1`, models stored on `D:\CloudScale-workspace\ollama-models`
 - **Hardware:** Intel Core i5-13420H, NVIDIA GeForce RTX 4050 Laptop GPU (`6141 MiB` total VRAM), 16 GB RAM, Windows
 - **Evidence directory:** `D:\CloudScale-workspace\test-artifacts\final-release\phase8-ai`
-- **Status:** **PASS** (database, embeddings, 24/24 evaluation suite, Docker RAG/outage/rollback API assertions) / **BLOCKED (harness)** on legacy `/auth/signin` step inside `phase8-browser.cjs`
+- **Status** — Focused Clerk browser workflow and real-model database checks passed. The 24-case evaluation below is earlier evidence.
 
 ## Installed Local Models (Verified Non-Remote)
 
@@ -60,7 +70,7 @@ Evidence: `phase8-full.log`.
   - Provider outage simulation (`36 ms`, clean message `"The local model could not finish. Check Ollama and the configured models, then retry."`).
   - Controlled Dockerfile failure (`8,776 ms`, cited `Deployment record` + `Previous deployment` + `Git source and revision`).
 - **PASS:** Fork denial, preview env isolation, PR update/close/reopen/supersession, revocation, disconnect, and complete isolated teardown.
-- **HARNESS TIMEOUT (honest note):** `phase8-browser.cjs` timed out waiting for legacy `/auth/signin` redirect (`20,000 ms`, `"Something went wrong. Please try again."` — see `copilot-browser-failure.png` and `FINAL_BUG_FIX_REPORT.md`). Thus the automated Chromium Copilot DOM flow was **NOT freshly re-passed** in this run; the disabled-host Copilot UI (`/dashboard/deployments/[id]/copilot`) was verified visually in both Dark and Light modes with `0` axe violations (`clerk-e2e.cjs` v3).
+- The previous legacy login timeout is resolved. See the definitive browser evidence above and the complete test report.
 
 ## AI Security Posture
 

@@ -13,6 +13,8 @@ const isolatedEnv = {
   CLOUDSCALE_BUILDER_HOST: 'https://builder.internal:2376',
   CLOUDSCALE_BUILDER_CERT_PATH: '/fixture/tls',
   CLOUDSCALE_WORKLOAD_NETWORK: 'workloads',
+  CLOUDSCALE_RUNTIME_DOCKER_HOST: 'https://runtime.internal:2376',
+  CLOUDSCALE_RUNTIME_DOCKER_CERT_PATH: '/fixture/runtime-tls',
 };
 
 const modem = new Docker({ socketPath: '/unused' }).modem;
@@ -25,9 +27,22 @@ describe('worker execution policy', () => {
     expect(validateExecutionConfig({ CLOUDSCALE_EXECUTION_MODE: 'trusted-local' })).toEqual({ mode: 'trusted-local' });
     expect(() => validateExecutionConfig({ CLOUDSCALE_EXECUTION_MODE: 'trusted-local', CLOUDSCALE_PUBLIC_EXECUTION: '1' })).toThrow(/public/);
     expect(() => validateExecutionConfig({ ...isolatedEnv, CLOUDSCALE_PUBLIC_EXECUTION: '1' })).toThrow(/gated/);
+    expect(() => validateExecutionConfig({ ...isolatedEnv, CLOUDSCALE_PUBLIC_EXECUTION: 'true' })).toThrow(/must be 0 or 1/);
   });
 
-  it.each(['http://builder.internal:2375', 'https://localhost:2376', 'https://127.0.0.2:2376', 'https://169.254.169.254:2376', 'https://u:p@builder.internal:2376', 'https://builder.internal/x'])(
+  it.each([
+    'http://builder.internal:2375',
+    'https://localhost:2376',
+    'https://127.0.0.2:2376',
+    'https://169.254.169.254:2376',
+    'https://[::]:2376',
+    'https://[::1]:2376',
+    'https://[::ffff:127.0.0.1]:2376',
+    'https://[::ffff:169.254.169.254]:2376',
+    'https://[fe80::1]:2376',
+    'https://u:p@builder.internal:2376',
+    'https://builder.internal/x',
+  ])(
     'rejects unsafe builder endpoint %s', endpoint => {
       expect(() => validateExecutionConfig({ ...isolatedEnv, CLOUDSCALE_BUILDER_HOST: endpoint })).toThrow(/dedicated/);
     }
@@ -36,7 +51,9 @@ describe('worker execution policy', () => {
   it('requires separate TLS credentials and a workload network', () => {
     expect(() => validateExecutionConfig({ ...isolatedEnv, CLOUDSCALE_BUILDER_CERT_PATH: '' })).toThrow(/mutual TLS/);
     expect(() => validateExecutionConfig({ ...isolatedEnv, CLOUDSCALE_WORKLOAD_NETWORK: '' })).toThrow(/workload network/);
-    expect(() => validateExecutionConfig({ ...isolatedEnv, DOCKER_HOST: 'tcp://builder.internal:2376' })).toThrow(/separate/);
+    expect(() => validateExecutionConfig({ ...isolatedEnv, DOCKER_HOST: 'tcp://builder.internal:2376' })).toThrow(/must not inherit/);
+    expect(() => validateExecutionConfig({ ...isolatedEnv, CLOUDSCALE_RUNTIME_DOCKER_HOST: 'https://builder.internal:2376' })).toThrow(/separate/);
+    expect(() => validateExecutionConfig({ ...isolatedEnv, CLOUDSCALE_RUNTIME_DOCKER_HOST: '' })).toThrow(/explicit isolated runtime/);
   });
 
   it('uses runtime daemon only in explicitly trusted mode', async () => {
@@ -93,9 +110,16 @@ describe('worker execution policy', () => {
     expect(remote.buildImage).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ nocache: true, t: transferTag }));
     expect(runtime.buildImage).not.toHaveBeenCalled();
     expect(runtime.loadImage).toHaveBeenCalledOnce();
-    expect(imported.tag).toHaveBeenCalledWith({ repo: 'cloudscale/project', tag: 'deployment' });
+    expect(imported.tag).toHaveBeenCalledWith(expect.objectContaining({ repo: 'cloudscale/project', tag: 'deployment' }));
     expect(imported.remove).toHaveBeenCalledOnce();
     expect(remoteImage.remove).toHaveBeenCalledOnce();
+    runtime.loadImage.mockImplementationOnce(async file => {
+      for await (const _chunk of file) { /* consume archive */ }
+      throw new Error('Interrupted runtime load');
+    });
+    await expect(builder.build(Readable.from([]), { t: 'cloudscale/project:deployment' }, vi.fn())).rejects.toThrow(/Interrupted runtime load/);
+    expect(imported.remove).toHaveBeenCalledTimes(2);
+    expect(remoteImage.remove).toHaveBeenCalledTimes(2);
   });
 });
 

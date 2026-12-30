@@ -691,6 +691,21 @@ html[data-workspace-theme="light"] .workspace-shell .copilot-eyebrow {
   color: #6e5222;
 }
 
+html[data-workspace-theme="light"] .workspace-shell .copilot-result[data-result="RUNNING"] p {
+  color: #28613a;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .copilot-actions [data-slot="button"].bg-background {
+  color: #332c1f;
+  background-color: #f6f3ec;
+  border-color: #857a64;
+}
+
+html[data-workspace-theme="light"] .workspace-shell .copilot-actions [data-slot="button"].bg-background:hover {
+  color: #1c1a16;
+  background-color: #ebe3d2;
+}
+
 html[data-workspace-theme="light"] .workspace-shell .workspace-settings-nav button {
   color: #454139;
 }

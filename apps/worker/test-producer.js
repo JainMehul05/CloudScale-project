@@ -1,14 +1,12 @@
 const { Queue } = require('bullmq');
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
+const { redisConnectionOptions } = require('../../packages/redis.cjs');
 
 const prisma = new PrismaClient();
 
 const deploymentQueue = new Queue('deployment-queue', {
-    connection: {
-        host: 'localhost',
-        port: 6379,
-    },
+    connection: redisConnectionOptions(),
 });
 
 

@@ -8,10 +8,10 @@ CloudScale separates its user-facing control plane (`apps/web`), asynchronous bu
 flowchart TB
   Browser["Browser (Public 3D + Operator Workspace)"]
   GitHub["GitHub App / Webhooks"]
-  Web["apps/web\nNext.js 16 + React 19 + NextAuth"]
+  Web["apps/web\nNext.js 16 + React 19 + Clerk Auth"]
   PG["PostgreSQL 16\n(Prisma + optional pgvector)"]
-  Redis["Redis 7\n(BullMQ + Pub/Sub + Rate Limits)"]
-  Worker["apps/worker\nNode.js 24 + Dockerode"]
+  Redis["Redis 7 (ACL Auth + AOF)\n(BullMQ + Pub/Sub + Rate Limits)"]
+  Worker["apps/worker (UID 1000)\nNode.js 24 + Dockerode"]
   Docker["Docker Engine\nHardened Workload Containers"]
   Ollama["Ollama (Optional Local Host)\nqwen3 + all-minilm"]
   Obs["Observability Overlay (Optional)\nPrometheus / Alertmanager / Grafana / Loki / Tempo"]
@@ -19,15 +19,16 @@ flowchart TB
   Browser -->|HTTPS / Cookies / SSE| Web
   GitHub -->|HMAC-SHA256 webhook| Web
   Web -->|Queries & mutations| PG
-  Web -->|Rate limits & enqueue| Redis
+  Web -->|Auth Redis via packages/redis.cjs| Redis
   Web -->|Subscribe logs:id| Redis
   Web -->|Local RAG & inference| Ollama
   Redis -->|deployment-queue & lifecycle-queue| Worker
   Worker -->|Clone exact SHA, build & stop/delete| Docker
+  Worker -->|Reconcile stale pre-build jobs| PG
   Worker -->|Update status & logs| PG
   Worker -->|Publish logs:id| Redis
   Web -.->|Metrics / OTLP| Obs
-  Worker -.->|Metrics / OTLP| Obs
+  Worker -.->|Metrics / OTLP & loopback /ready| Obs
 ```
 
 ## 2. Deployment Lifecycle

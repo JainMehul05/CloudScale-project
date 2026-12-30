@@ -31,6 +31,7 @@ RUN --mount=type=cache,target=/root/.cache/prisma,sharing=locked \
 COPY apps/web/src ./apps/web/src
 COPY packages/github.cjs packages/github.d.cts ./packages/
 COPY packages/observability.cjs packages/observability.d.cts ./packages/
+COPY packages/redis.cjs packages/redis.d.cts ./packages/
 COPY apps/web/next.config.ts ./apps/web/
 COPY apps/web/tsconfig.json apps/web/postcss.config.mjs ./apps/web/
 
@@ -50,6 +51,7 @@ ENV NODE_ENV=production
 COPY --from=builder /app/apps/web/.next/standalone/apps/web/ ./apps/web/
 # Keep builder's node_modules for serverExternalPackages (Prisma, OpenTelemetry, Pino, prom-client, pg)
 COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages/redis.cjs ./packages/redis.cjs
 RUN set -e; \
     set -- /app/node_modules/.prisma/client/libquery_engine-linux-musl*.so.node; \
     test "$#" -eq 1; test -s "$1"; \
@@ -59,6 +61,11 @@ COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
 COPY apps/web/public ./apps/web/public
 
 WORKDIR /app/apps/web
+
+# Keep application code read-only to the service user; only Next's runtime
+# cache is writable. The base image provides the fixed non-root node account.
+RUN mkdir -p /app/apps/web/.next/cache && chown node:node /app/apps/web/.next/cache
+USER node
 
 EXPOSE 3000
 

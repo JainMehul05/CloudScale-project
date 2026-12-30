@@ -1,4 +1,5 @@
 import { Queue, QueueEvents, type Job } from "bullmq";
+import { redisConnectionOptions } from "../../../../packages/redis.cjs";
 
 export const LIFECYCLE_QUEUE = "lifecycle-queue";
 
@@ -33,8 +34,7 @@ export class LifecycleQueueError extends Error {
 
 function redisBaseOptions() {
   return {
-    host: process.env.REDIS_HOST || "localhost",
-    port: Number(process.env.REDIS_PORT || 6379),
+    ...redisConnectionOptions(),
     enableOfflineQueue: false,
     connectTimeout: 3000,
     retryStrategy: () => null,

@@ -43,8 +43,10 @@ jobs:
         run: |
           export CLOUDSCALE_METRICS_SECRET_FILE="$RUNNER_TEMP/metrics.fixture"
           export CLOUDSCALE_GRAFANA_SECRET_FILE="$RUNNER_TEMP/grafana.fixture"
+          export CLOUDSCALE_REDIS_SECRET_FILE="$RUNNER_TEMP/redis.fixture"
           openssl rand -hex 32 > "$CLOUDSCALE_METRICS_SECRET_FILE"
           openssl rand -hex 32 > "$CLOUDSCALE_GRAFANA_SECRET_FILE"
+          openssl rand -hex 32 > "$CLOUDSCALE_REDIS_SECRET_FILE"
           docker compose -f docker-compose.yml -f infra/observability/compose.yml config --quiet
           docker compose -f docker-compose.yml -f infra/observability/compose.yml -f infra/observability/compose.diagnostics.yml config --quiet
           cfg="$PWD/infra/observability"

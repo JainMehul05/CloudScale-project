@@ -28,3 +28,9 @@ apps/web/.env*
 apps/worker/node_modules
 apps/worker/.env*
 apps/worker/deployments
+**/*.secret
+**/*.pem
+**/*.key
+infra/compose/builder-tls
+infra/compose/runtime-tls
+apps/web/public/videos/cloudscale-auth.mp4.mp4

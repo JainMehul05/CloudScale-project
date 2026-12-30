@@ -113,10 +113,10 @@ async function handleGET(
           ready = true;
           for (const message of pending) send(message);
           pending.length = 0;
-        } catch (error) {
+        } catch {
           if (closed) return;
           dispose();
-          controller.error(error);
+          controller.error(new Error("Deployment log stream unavailable."));
         }
       },
       cancel() {
@@ -132,8 +132,8 @@ async function handleGET(
         "X-Accel-Buffering": "no",
       },
     });
-  } catch (error: unknown) {
-    console.error("Error streaming logs:", error);
+  } catch {
+    console.error("Error streaming logs.");
     return NextResponse.json(
       { error: "Failed to stream logs" },
       { status: 500 }

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("bullmq", () => ({
   Queue: class {
+    on = vi.fn();
     waitUntilReady = mocks.waitUntilReady;
     add = mocks.add;
     getJob = mocks.getJob;

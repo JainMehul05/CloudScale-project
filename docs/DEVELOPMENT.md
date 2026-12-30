@@ -15,6 +15,23 @@ npm config set cache "D:\CloudScale-workspace\npm-cache" --location=user
 $env:PLAYWRIGHT_BROWSERS_PATH = "D:\Codex-Creative-Studio\runtimes\playwright-browsers"
 ```
 
+## Redis setup and migration
+
+Use a different password for each environment. Place the file outside the repository in a private directory. On Windows restrict the directory to the operator, SYSTEM and administrators. For a **new** password file in an existing private directory, use PowerShell from the repository root.
+
+```powershell
+$env:CLOUDSCALE_REDIS_SECRET_FILE = 'D:/CloudScale-workspace/secrets/redis-auth/redis.secret'
+node -e "require('node:fs').writeFileSync(process.env.CLOUDSCALE_REDIS_SECRET_FILE,require('node:crypto').randomBytes(32).toString('hex'),{flag:'wx',mode:0o600})"
+```
+
+Save only the absolute file path as `CLOUDSCALE_REDIS_SECRET_FILE` in the ignored root .env. Compose mounts the file at /run/secrets/cloudscale_redis. For native web and worker terminals export `REDIS_PASSWORD_FILE` pointing to the host file and `CLOUDSCALE_REDIS_AUTH_REQUIRED=1`. Do not set REDIS_PASSWORD alongside the file. Linux bind mounts must permit UID 1000 to read it. Keep credentials out of logs, arguments, tracked files and images.
+
+For **existing snapshot-only Redis**, retain the running service. Stop new submissions, drain active jobs, stop web and worker, record the /data volume ID and inventory persistent queue keys. Run `docker exec cloudscale_redis redis-cli SAVE`, copy /data/dump.rdb to protected storage and verify with redis-check-rdb. Enable AOF **on that running instance** using `docker exec cloudscale_redis redis-cli CONFIG SET appendonly yes`. Check INFO persistence for aof_enabled=1, aof_rewrite_in_progress=0 and aof_last_bgrewrite_status=ok. Check the AOF manifest exists. See [Redis persistence guidance](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/). A snapshot-only volume is rejected at startup. If already stopped, bring the original volume back with the old configuration in isolation and perform the conversion first.
+
+Use `docker compose up -d --wait redis` in place. Avoid down, renewal of anonymous volumes or pruning. Confirm the original /data volume and persistent keys, unauthenticated PING returning NOAUTH and `docker exec cloudscale_redis sh /usr/local/bin/cloudscale-redis-auth --ping` exiting zero. Then rebuild and start web and worker with --wait. Rotate during a drained maintenance window by updating the protected file, force-recreating Redis and both clients, then repeating the checks. Keep the prior file securely until verified. Restore it and recreate all three services if authentication fails. Clients cache mounted passwords until restart.
+
+Set CLOUDSCALE_PUBLIC_URL to the exact browser origin and CLOUDSCALE_ACTION_SIGNING_SECRET to a unique random 32-byte hex value. During migration existing NEXTAUTH_URL and NEXTAUTH_SECRET remain fallbacks. Changing the signing secret invalidates outstanding approval tokens. Complete or reject pending proposals first. Clerk is authoritative unless both explicit rollback flags are set.
+
 ## Everyday Commands
 
 ```powershell

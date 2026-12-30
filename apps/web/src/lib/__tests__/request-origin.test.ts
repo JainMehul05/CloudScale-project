@@ -20,8 +20,15 @@ describe("origin protection for application API mutations", () => {
     expect(allowsRequestOrigin(request())).toBe(true);
   });
   it("accepts an explicitly configured external origin for a reverse-proxied app", () => {
+    vi.stubEnv("CLOUDSCALE_PUBLIC_URL", "");
     vi.stubEnv("AUTH_URL", "https://public.example");
     expect(allowsRequestOrigin(request(undefined, { origin: "https://public.example" }))).toBe(true);
+  });
+  it("prefers the provider-neutral public URL", () => {
+    vi.stubEnv("CLOUDSCALE_PUBLIC_URL", "https://public.example");
+    vi.stubEnv("NEXTAUTH_URL", "https://legacy.example");
+    expect(allowsRequestOrigin(request(undefined, { origin: "https://public.example" }))).toBe(true);
+    expect(allowsRequestOrigin(request(undefined, { origin: "https://legacy.example" }))).toBe(false);
   });
   it("does not interfere with safe reads", () => {
     expect(allowsRequestOrigin(request(undefined, { "sec-fetch-site": "cross-site" }, "GET"))).toBe(true);

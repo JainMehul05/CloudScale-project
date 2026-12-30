@@ -7,7 +7,7 @@ vi.mock('ioredis', () => {
 
   return {
     Redis: vi.fn(function () {
-      return { status: 'ready', eval: mockEval, connect: mockConnect };
+      return { status: 'ready', eval: mockEval, connect: mockConnect, on: vi.fn() };
     }),
   };
 });

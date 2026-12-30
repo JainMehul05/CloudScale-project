@@ -41,7 +41,12 @@ async function deliverNotification(prisma, row, config, fetchMail = fetch) {
     return;
   }
   const outcome = row.outcome === 'RUNNING' ? 'running' : 'failed';
-  const url = new URL('/dashboard/deployments/' + encodeURIComponent(row.deploymentId), process.env.NEXTAUTH_URL || 'http://localhost:3000');
+  const base = process.env.CLOUDSCALE_PUBLIC_URL || process.env.NEXTAUTH_URL || 'http://localhost:3000';
+  if (!URL.canParse(base) || !/^https?:\/\//i.test(base) || new URL(base).username || new URL(base).password) {
+    await update({ state: 'FAILED' });
+    return;
+  }
+  const url = new URL('/dashboard/deployments/' + encodeURIComponent(row.deploymentId), base);
   try {
     const response = await fetchMail(config.endpoint, {
       method: 'POST',

@@ -31,3 +31,15 @@ CloudScale's optional local **Deployment Copilot** diagnoses deployment failures
   ```
 
 For full implementation details, see [phase8-copilot.md](phase8-copilot.md), [phase8-actions.md](phase8-actions.md), and [PHASE8_FINAL_VERIFICATION.md](PHASE8_FINAL_VERIFICATION.md).
+## Definitive browser acceptance
+
+Run from the repository root in PowerShell with Docker Desktop, installed Edge or Chrome, Playwright and axe-core under CLOUDSCALE_STUDIO_TOOLS, an existing local Ollama service with both configured models and development Clerk keys. Set TEMP, TMP and CLOUDSCALE_PHASE8_EVIDENCE to private D-drive folders.
+
+```powershell
+./scripts/Test-Phase4.ps1 -Suite Phase8 -CopilotBrowserOnly
+node scripts/Test-Phase8Database.cjs --real
+```
+
+The first command creates an isolated application database and local Git fixtures, then starts real production images. Legacy rollback mode is limited to disposable setup. The harness switches the browser server to Clerk with rollback disabled, creates two synthetic development identities, verifies server sessions and removes only those identities. Review clerk-synthetic-cleanup.json for matching counts. Never run with live keys. The second command independently exercises vector storage, historical migrations, ownership and backup restoration.
+
+A controlled invalid Dockerfile and failed workload health check provide actual worker evidence. The browser verifies local inference, cancellation, citations, stored history, deletion, provider transport failure and retry. Approval of an eligible rollback must persist exactly once, deploy the expected source SHA, pass the workload health check and return the expected HTTP body. Simulated control-state, monitoring label and empty-log scenarios are separate assertions. GitHub transport is simulated. Local Docker execution and Clerk development sessions are real.

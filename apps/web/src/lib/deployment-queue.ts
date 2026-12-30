@@ -1,6 +1,7 @@
 import { Queue } from "bullmq";
 import { prisma } from "@/lib/prisma";
 import { getTraceparent, operation } from "@/lib/telemetry";
+import { redisConnectionOptions } from "../../../../packages/redis.cjs";
 
 interface DeploymentJob {
   deploymentId: string;
@@ -17,14 +18,14 @@ interface DeploymentJob {
 export async function enqueueDeployment(job: DeploymentJob): Promise<void> {
   const queue = new Queue<DeploymentJob>("deployment-queue", {
     connection: {
-      host: process.env.REDIS_HOST || "localhost",
-      port: Number(process.env.REDIS_PORT || 6379),
+      ...redisConnectionOptions(),
       maxRetriesPerRequest: 1,
       enableOfflineQueue: false,
       connectTimeout: 3000,
       retryStrategy: () => null,
     },
   });
+  queue.on("error", () => undefined);
   try {
     await queue.waitUntilReady();
     await operation("queue.enqueue", () => queue.add("build-job", { ...job, traceparent: getTraceparent() }, {

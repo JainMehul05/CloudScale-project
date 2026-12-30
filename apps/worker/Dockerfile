@@ -31,9 +31,10 @@ COPY apps/worker/test-producer.js ./apps/worker/
 COPY apps/worker/test-docker.js ./apps/worker/
 COPY apps/worker/github-deployments.js ./apps/worker/
 COPY apps/worker/worker-metrics.js apps/worker/workload-samples.js ./apps/worker/
-COPY apps/worker/deployment-notifications.js ./apps/worker/
+COPY apps/worker/deployment-notifications.js apps/worker/reconcile-interrupted.js ./apps/worker/
 COPY packages/github.cjs ./packages/
 COPY packages/observability.cjs ./packages/
+COPY packages/redis.cjs packages/redis.d.cts ./packages/
 
 # Production stage
 FROM node:24-alpine AS runner
@@ -60,8 +61,9 @@ COPY --from=builder /app/package.json ./
 COPY --from=builder /app/package-lock.json ./
 
 # Create deployments directory
-RUN mkdir -p /app/apps/worker/deployments
+RUN mkdir -p /app/apps/worker/deployments && chown node:node /app/apps/worker/deployments
 
 WORKDIR /app/apps/worker
 
+USER node
 CMD ["node", "worker.js"]

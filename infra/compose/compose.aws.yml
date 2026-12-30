@@ -17,7 +17,7 @@ services:
     container_name: !reset null
     restart: unless-stopped
     ports: !reset []
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["--appendonly", "yes"]
     volumes:
       - redis_data:/data
     logging: *bounded-logs
@@ -40,6 +40,8 @@ services:
       CLERK_WEBHOOK_SIGNING_SECRET: "${CLERK_WEBHOOK_SIGNING_SECRET:-}"
       NEXTAUTH_URL: "https://${CLOUDSCALE_DOMAIN:?configure the public DNS name}"
       NEXTAUTH_SECRET: "${NEXTAUTH_SECRET:?configure the session signing key}"
+      CLOUDSCALE_PUBLIC_URL: "https://${CLOUDSCALE_DOMAIN:?configure the public DNS name}"
+      CLOUDSCALE_ACTION_SIGNING_SECRET: "${CLOUDSCALE_ACTION_SIGNING_SECRET:-}"
       ENV_ENCRYPTION_KEY: "${ENV_ENCRYPTION_KEY:?configure the encryption key}"
       TRUSTED_CLIENT_IP_HEADER: "x-forwarded-for"
       CLOUDSCALE_WORKLOAD_NETWORK: "${COMPOSE_PROJECT_NAME:-cloudscale}-workloads"
@@ -49,14 +51,18 @@ services:
     container_name: !reset null
     image: "${COMPOSE_PROJECT_NAME:-cloudscale}-worker:${CLOUDSCALE_RELEASE_ID:-local}"
     restart: unless-stopped
+    group_add: !reset []
     environment:
       DATABASE_URL: "postgresql://cloudscale:${CLOUDSCALE_DB_PASSWORD:?configure the database password}@postgres:5432/cloudscale?schema=public"
       NEXTAUTH_URL: "https://${CLOUDSCALE_DOMAIN:?configure the public DNS name}"
+      CLOUDSCALE_PUBLIC_URL: "https://${CLOUDSCALE_DOMAIN:?configure the public DNS name}"
       ENV_ENCRYPTION_KEY: "${ENV_ENCRYPTION_KEY:?configure the encryption key}"
       CLOUDSCALE_WORKLOAD_NETWORK: "${COMPOSE_PROJECT_NAME:-cloudscale}-workloads"
       CLOUDSCALE_EXECUTION_MODE: "isolated"
       CLOUDSCALE_BUILDER_HOST: "${CLOUDSCALE_BUILDER_HOST:-}"
       CLOUDSCALE_BUILDER_CERT_PATH: "/run/cloudscale-builder-tls"
+      CLOUDSCALE_RUNTIME_DOCKER_HOST: "${CLOUDSCALE_RUNTIME_DOCKER_HOST:-}"
+      CLOUDSCALE_RUNTIME_DOCKER_CERT_PATH: "/run/cloudscale-runtime-tls"
       DOCKER_HOST: !reset null
     volumes: !override
       - type: bind
@@ -65,11 +71,20 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: "${CLOUDSCALE_RUNTIME_TLS_DIR:-./infra/compose/runtime-tls}"
+        target: /run/cloudscale-runtime-tls
+        read_only: true
+        bind:
+          create_host_path: false
     stop_grace_period: 90s
     logging: *bounded-logs
 
   migrate:
     profiles: [ops]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
     image: "${COMPOSE_PROJECT_NAME:-cloudscale}-worker:${CLOUDSCALE_RELEASE_ID:-local}"
     command: ["node", "/app/node_modules/prisma/build/index.js", "migrate", "deploy", "--schema", "/release-prisma/schema.prisma"]
     environment:

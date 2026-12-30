@@ -1,7 +1,7 @@
 require("dotenv").config();
 
 const { Worker, Queue } = require('bullmq');
-const { createDockerClient } = require('./docker-client');
+const { createRuntimeDockerClient, healthProbeHost } = require('./docker-client');
 const { startLifecycleWorker } = require('./lifecycle-worker');
 const { PrismaClient } = require('@prisma/client');
 const { cloneRepository } = require('./git-repository');
@@ -10,6 +10,7 @@ const path = require('path');
 const tar = require('tar-stream');
 const cron = require('node-cron');
 const Redis = require('ioredis');
+const { redisConnectionOptions } = require('../../packages/redis.cjs');
 const { createDecipheriv, scrypt } = require('node:crypto');
 const deriveKey = require('node:util').promisify(scrypt);
 const { removeExpiredContainer } = require('./cleanup-container');
@@ -20,6 +21,7 @@ const telemetry = require('../../packages/observability.cjs');
 const { startWorkerMetrics } = require('./worker-metrics');
 const { startSamples } = require('./workload-samples');
 const { startDeploymentNotifications } = require('./deployment-notifications');
+const { reconcileInterrupted } = require('./reconcile-interrupted');
 telemetry.setup('worker');
 
 const workloadNetwork = process.env.CLOUDSCALE_WORKLOAD_NETWORK;
@@ -28,20 +30,14 @@ const testRun = process.env.CLOUDSCALE_TEST_RUN;
 
 const prisma = new PrismaClient();
 
-const docker = createDockerClient();
+const docker = createRuntimeDockerClient();
 const builder = createBuildExecutor(docker);
 console.log(`[Builder] Execution mode: ${builder.mode}`);
 if (builder.mode === 'trusted-local') console.warn('[Builder] Trusted development builds share the runtime Docker daemon.');
 
-const redisHost = process.env.REDIS_HOST || 'localhost';
-const redisPort = parseInt(process.env.REDIS_PORT || '6379', 10);
+const redisConnection = redisConnectionOptions();
 
-const redisConnection = {
-  host: redisHost,
-  port: redisPort,
-};
-
-const redis = new Redis({ host: redisHost, port: redisPort, lazyConnect: true });
+const redis = new Redis({ ...redisConnection, lazyConnect: true });
 redis.on('ready', () => telemetry.event('redis.ready'));
 redis.on('close', () => telemetry.event('redis.disconnected', 'warn'));
 redis.on('error', () => telemetry.event('redis.connection_error', 'warn'));
@@ -418,6 +414,7 @@ async function performHealthCheck(containerId, port, frameworkName = 'unknown', 
   
   // Use host.docker.internal to reach host from within container
   const healthCheckHost = process.env.HEALTH_CHECK_HOST || 'host.docker.internal';
+  let timedOut = false;
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
@@ -428,7 +425,8 @@ async function performHealthCheck(containerId, port, frameworkName = 'unknown', 
         throw new Error('Container is not running');
       }
 
-      const target = workloadNetwork ? inspect.Name.slice(1) + ':' + (settings?.port || 3000) : healthCheckHost + ':' + port;
+      const allowPrivateFallback = process.env.CLOUDSCALE_EXECUTION_MODE !== 'isolated';
+      const target = workloadNetwork ? healthProbeHost(inspect, workloadNetwork, timedOut, allowPrivateFallback) + ':' + (settings?.port || 3000) : healthCheckHost + ':' + port;
       const response = await fetch(`http://${target}${healthPath}`, {
         method: 'GET',
         signal: AbortSignal.timeout(5000),
@@ -453,6 +451,7 @@ async function performHealthCheck(containerId, port, frameworkName = 'unknown', 
       
       console.log(`[HealthCheck] Attempt ${attempt}/${maxRetries} failed with status ${response.status}, retrying in ${intervalMs}ms...`);
     } catch (err) {
+      if (err.name === 'TimeoutError' || err.cause?.code === 'EAI_AGAIN') timedOut = true;
       console.log(`[HealthCheck] Attempt ${attempt}/${maxRetries} error: ${err.message}`);
     }
     
@@ -874,7 +873,7 @@ const recoveryQueue = new Queue('deployment-queue', {
   },
 });
 recoveryQueue.on('error', () => telemetry.event('queue.connection_error', 'warn'));
-const metricsServer = startWorkerMetrics(recoveryQueue, worker, redis);
+const metricsServer = startWorkerMetrics(recoveryQueue, worker, redis, prisma);
 
 let stopping = false;
 let recoveryTimer;
@@ -902,6 +901,7 @@ async function maintainCopilot() {
 }
 let githubTimer;
 let githubTask;
+let nextInterruptedCheck = 0;
 async function recoverQueuedDeployments() {
   const deployments = await prisma.deployment.findMany({
     where: { status: 'QUEUED', retirementReason: null, createdAt: { lt: new Date(Date.now() - 15000) } },
@@ -920,6 +920,10 @@ async function recoverQueuedDeployments() {
       branch: project.branch,
       assignedPort: project.port,
     }, { jobId: id });
+  }
+  if (!stopping && Date.now() >= nextInterruptedCheck) {
+    nextInterruptedCheck = Date.now() + 15 * 60 * 1000;
+    await reconcileInterrupted(prisma, recoveryQueue);
   }
 }
 

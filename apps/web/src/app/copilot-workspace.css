@@ -241,7 +241,7 @@ ol.copilot-list { list-style: decimal; }
 .copilot-evidence > summary svg, .copilot-interpretation > summary svg { margin-inline-start: auto; flex-shrink: 0; transition: transform 160ms ease; }
 .copilot-evidence[open] > summary svg, .copilot-interpretation[open] > summary svg { transform: rotate(180deg); }
 .copilot-evidence > summary:hover, .copilot-interpretation > summary:hover { color: var(--copilot-accent); }
-.copilot-source-id { color: var(--copilot-accent); font-size: .75rem; }
+.copilot-source-id { color: var(--copilot-accent); font-size: .75rem; white-space: nowrap; flex-shrink: 0; }
 .copilot-evidence-content, .copilot-interpretation > div { padding: .15rem .25rem .75rem; }
 .copilot-evidence pre {
   background: var(--surface-input, #151412);
