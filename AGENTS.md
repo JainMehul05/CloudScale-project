@@ -1,5 +1,7 @@
 # CloudScale - Agent Instructions
 
+> **Note:** Sections below from the original Phase 2 setup are partially historical. For current architecture, Clerk authentication, lifecycle queues, security posture, and known limitations, see [`README.md`](README.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/SECURITY.md`](docs/SECURITY.md), and [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
+
 ## Project Architecture
 
 Monorepo with npm workspaces:

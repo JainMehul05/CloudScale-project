@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { checkRateLimit, getClientIp, createRateLimitHeaders, RateLimitResult } from '../ratelimit';
+import { checkRateLimit, getClientIp, createRateLimitHeaders, limitUserMutation, RateLimitResult } from '../ratelimit';
 
 vi.mock('ioredis', () => {
   const mockEval = vi.fn().mockImplementation(() => Promise.resolve([1, Date.now(), 1]));
@@ -136,6 +136,55 @@ describe('Rate Limiting', () => {
       const headers = createRateLimitHeaders(result);
 
       expect(headers['Retry-After']).toBe('30');
+    });
+  });
+
+  describe('limitUserMutation', () => {
+    it('returns null when allowed and scopes the Redis bucket to bucket:userId with default 60s window', async () => {
+      const mockEval = vi.mocked(mockRedis.eval);
+      mockEval.mockResolvedValueOnce([1, Date.now(), 1]);
+
+      const response = await limitUserMutation('user-123', 'projects-mutate', 30);
+
+      expect(response).toBeNull();
+      expect(mockEval).toHaveBeenCalledWith(
+        expect.any(String),
+        1,
+        'ratelimit:projects-mutate:user-123',
+        expect.any(Number),
+        60_000,
+        30,
+        expect.any(String),
+      );
+    });
+
+    it('returns 429 with rate-limit headers when the user exceeds the limit', async () => {
+      const mockEval = vi.mocked(mockRedis.eval);
+      mockEval.mockResolvedValueOnce([30, Date.now(), 0]);
+
+      const response = await limitUserMutation('user-123', 'projects-mutate', 30, 30_000);
+
+      expect(response).not.toBeNull();
+      expect(response!.status).toBe(429);
+      expect(response!.headers.get('X-RateLimit-Limit')).toBe('30');
+      expect(response!.headers.get('X-RateLimit-Remaining')).toBe('0');
+      expect(response!.headers.get('X-RateLimit-Reset')).toBeTruthy();
+      expect(response!.headers.get('Retry-After')).toBeTruthy();
+      expect(await response!.json()).toEqual({ error: 'Too many requests. Please wait a moment and try again.' });
+    });
+
+    it('fails closed with 429 when Redis errors during limitUserMutation', async () => {
+      const mockEval = vi.mocked(mockRedis.eval);
+      mockEval.mockRejectedValueOnce(new Error('Redis unavailable'));
+
+      const response = await limitUserMutation('user-123', 'projects-mutate', 30);
+
+      expect(response).not.toBeNull();
+      expect(response!.status).toBe(429);
+      expect(response!.headers.get('X-RateLimit-Limit')).toBe('30');
+      expect(response!.headers.get('X-RateLimit-Remaining')).toBe('0');
+      expect(response!.headers.get('X-RateLimit-Reset')).toBeTruthy();
+      expect(response!.headers.get('Retry-After')).toBeNull();
     });
   });
 });

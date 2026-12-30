@@ -35,18 +35,26 @@ describe('worker env crypto v2 + legacy v1 compatibility', () => {
 });
 
 describe('expired record TTL cleanup', () => {
-  it('purges verification tokens, old OTP challenges, and old webhook deliveries while isolating errors', async () => {
+  it('purges verification tokens, old OTP challenges, and old processed webhook deliveries while isolating errors', async () => {
     const now = new Date('2026-12-30T12:00:00Z');
     const db = {
       verificationToken: { deleteMany: vi.fn(async () => ({ count: 3 })) },
       emailOtpChallenge: { deleteMany: vi.fn(async () => { throw new Error('temporary error'); }) },
       clerkWebhookDelivery: { deleteMany: vi.fn(async () => ({ count: 5 })) },
+      gitHubDelivery: { deleteMany: vi.fn(async () => ({ count: 7 })) },
     };
     const result = await purgeExpiredRecords(db, now);
-    expect(result).toEqual({ verificationTokens: 3, emailOtpChallenges: 0, clerkWebhookDeliveries: 5, errors: 1 });
+    expect(result).toEqual({
+      verificationTokens: 3,
+      emailOtpChallenges: 0,
+      clerkWebhookDeliveries: 5,
+      gitHubDeliveries: 7,
+      errors: 1,
+    });
     expect(db.verificationToken.deleteMany).toHaveBeenCalledWith({ where: { expires: { lt: now } } });
     expect(db.emailOtpChallenge.deleteMany).toHaveBeenCalledWith({ where: { expiresAt: { lt: new Date('2026-12-29T12:00:00Z') } } });
     expect(db.clerkWebhookDelivery.deleteMany).toHaveBeenCalledWith({ where: { processedAt: { lt: new Date('2026-11-30T12:00:00Z') } } });
+    expect(db.gitHubDelivery.deleteMany).toHaveBeenCalledWith({ where: { processedAt: { lt: new Date('2026-11-30T12:00:00Z') } } });
   });
 });
 
