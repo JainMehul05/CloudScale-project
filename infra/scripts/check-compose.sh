@@ -40,9 +40,10 @@ assert.equal(services.worker.environment.CLOUDSCALE_BUILDER_CERT_PATH, "/run/clo
 assert.ok(services.worker.volumes.some(volume => volume.target === "/run/cloudscale-builder-tls" && volume.read_only === true));
 assert.ok(services.worker.volumes.every(volume => volume.target !== "/run/cloudscale-builder-tls" || volume.bind?.create_host_path !== true));
 assert.equal(services.worker.environment.CLOUDSCALE_RUNTIME_DOCKER_CERT_PATH, "/run/cloudscale-runtime-tls");
-assert.ok(services.worker.volumes.some(volume => volume.target === "/run/cloudscale-runtime-tls" && volume.read_only === true && volume.bind?.create_host_path === false));
+assert.ok(services.worker.volumes.some(volume => volume.target === "/run/cloudscale-runtime-tls" && volume.read_only === true));
+assert.ok(services.worker.volumes.every(volume => volume.target !== "/run/cloudscale-runtime-tls" || volume.bind?.create_host_path !== true));
 const awsCompose = fs.readFileSync("infra/compose/compose.aws.yml", "utf8");
-assert.match(awsCompose, /create_host_path:\s*false/);
+assert.equal((awsCompose.match(/create_host_path:\s*false/g) || []).length, 2);
 assert.match(awsCompose, /volumes:\s*!override/);
 for (const name of ["web", "worker"]) {
   assert.ok(services[name].cap_drop.includes("ALL"));
