@@ -5,12 +5,13 @@ const { promisify } = require('node:util');
 const execGit = promisify(execFile);
 const shaPattern = /^[a-f0-9]{40}$/;
 
-function withGitConfig(baseEnv, entries, { enforceHttpsProtocol = false } = {}) {
+function withGitConfig(baseEnv, entries) {
   const rawCount = Number(baseEnv.GIT_CONFIG_COUNT ?? 0);
   const start = Number.isInteger(rawCount) && rawCount > 0 ? rawCount : 0;
+  const allowFixture = baseEnv.CLOUDSCALE_ALLOW_FILE_GIT_FIXTURE === '1';
   const next = {
     ...baseEnv,
-    ...(enforceHttpsProtocol ? { GIT_ALLOW_PROTOCOL: baseEnv.GIT_ALLOW_PROTOCOL || 'https' } : {}),
+    GIT_ALLOW_PROTOCOL: allowFixture ? (baseEnv.GIT_ALLOW_PROTOCOL || 'https:file') : 'https',
     GIT_CONFIG_COUNT: String(start + entries.length),
   };
   entries.forEach(([key, value], offset) => {
@@ -39,7 +40,7 @@ async function cloneRepository({ url, directory, branch, commit, token }) {
     const cloneEnv = withGitConfig(process.env, [
       ['http.followRedirects', 'false'],
       ['credential.helper', ''],
-    ], { enforceHttpsProtocol: true });
+    ]);
     await git(['clone', '--branch', branch, '--single-branch', '--', url, directory], undefined, cloneEnv);
     return;
   }

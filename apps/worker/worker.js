@@ -11,9 +11,9 @@ const tar = require('tar-stream');
 const cron = require('node-cron');
 const Redis = require('ioredis');
 const { redisConnectionOptions } = require('../../packages/redis.cjs');
-const { createDecipheriv, scrypt } = require('node:crypto');
-const deriveKey = require('node:util').promisify(scrypt);
+const { decryptEnvRecord } = require('./env-crypto');
 const { removeExpiredContainer } = require('./cleanup-container');
+const { purgeExpiredRecords } = require('./cleanup-records');
 const { createBuildExecutor } = require('./isolated-builder');
 const { processDeliveries, reportStatuses } = require('./github-deployments');
 const { grantedInstallations, installationToken, repositoryPath } = require('../../packages/github.cjs');
@@ -656,15 +656,9 @@ const worker = new Worker(
       if (variables.length) {
         const password = process.env.ENV_ENCRYPTION_KEY;
         if (!password) throw new Error('Worker encryption key is required');
-        const key = await deriveKey(password, 'cloudscale-salt-v1', 32);
+        const keyCache = {};
         for (const variable of variables) {
-          const { iv, tag, data } = JSON.parse(variable.valueEncrypted);
-          const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
-          decipher.setAuthTag(Buffer.from(tag, 'base64'));
-          environmentVariables[variable.key] = Buffer.concat([
-            decipher.update(Buffer.from(data, 'base64')),
-            decipher.final(),
-          ]).toString('utf8');
+          environmentVariables[variable.key] = await decryptEnvRecord(variable.valueEncrypted, password, keyCache);
         }
       }
       const sanitizedEnvVars = sanitizeEnvVars(environmentVariables);
@@ -873,11 +867,21 @@ const recoveryQueue = new Queue('deployment-queue', {
   },
 });
 recoveryQueue.on('error', () => telemetry.event('queue.connection_error', 'warn'));
-const metricsServer = startWorkerMetrics(recoveryQueue, worker, redis, prisma);
+let lifecycleWorker;
+const metricsServer = startWorkerMetrics(recoveryQueue, worker, redis, prisma, () => lifecycleWorker);
 
 let stopping = false;
 let recoveryTimer;
 let recoveryTask;
+let nextRecordCleanup = 0;
+async function maintainRecords() {
+  if (Date.now() < nextRecordCleanup) return;
+  nextRecordCleanup = Date.now() + 3600000;
+  try {
+    const summary = await purgeExpiredRecords(prisma);
+    if (summary.errors) telemetry.event('records.cleanup_partial_error', 'warn');
+  } catch { telemetry.event('records.cleanup_unavailable', 'warn'); }
+}
 let nextCopilotMaintenance = 0;
 async function maintainCopilot() {
   if (process.env.CLOUDSCALE_COPILOT_ENABLED !== '1' || Date.now() < nextCopilotMaintenance) return;
@@ -974,7 +978,7 @@ scheduleGitHubWork();
 function scheduleRecovery() {
   if (stopping) return;
   recoveryTimer = setTimeout(() => {
-    recoveryTask = recoverQueuedDeployments().then(maintainCopilot)
+    recoveryTask = recoverQueuedDeployments().then(maintainRecords).then(maintainCopilot)
       .catch(error => console.error('Deployment queue recovery:', cleanLogs(error.message)))
       .finally(scheduleRecovery);
   }, 5000);
@@ -982,7 +986,7 @@ function scheduleRecovery() {
 scheduleRecovery();
 const stopSamples = startSamples({ prisma, docker, redis, testRun, telemetry });
 const stopNotifications = startDeploymentNotifications(prisma);
-const lifecycleWorker = startLifecycleWorker({
+lifecycleWorker = startLifecycleWorker({
   prisma,
   docker,
   redisConnection,

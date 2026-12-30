@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthProviderStatus } from "@/lib/auth-config";
-import { getAuthProvider, getClerkWebhookSecret, isClerkConfigured } from "@/lib/auth-mode";
+import { getAuthProvider, isClerkConfigured } from "@/lib/auth-mode";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +12,6 @@ export async function GET() {
       {
         provider: "clerk",
         clerkConfigured,
-        clerkWebhookConfigured: Boolean(getClerkWebhookSecret()),
         github: clerkConfigured,
         google: clerkConfigured,
         emailDelivery: clerkConfigured,

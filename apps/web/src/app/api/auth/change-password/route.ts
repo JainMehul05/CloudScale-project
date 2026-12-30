@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { validatePassword } from "@/lib/password";
 import { AuditAction, createAuditLog } from "@/lib/audit";
+import { limitUserMutation } from "@/lib/ratelimit";
 
 async function handlePOST(request: Request) {
   if (isClerkMode()) return legacyEndpointGoneResponse();
@@ -12,6 +13,8 @@ async function handlePOST(request: Request) {
   const session = await auth();
   const id = session?.user?.id;
   if (!id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const limited = await limitUserMutation(id, "auth-mutate", 15);
+  if (limited) return limited;
 
   const body = await request.json().catch(() => null);
   const current = body?.currentPassword;

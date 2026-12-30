@@ -90,3 +90,17 @@ export function createRateLimitHeaders(result: RateLimitResult): Record<string, 
     ...(result.retryAfterMs ? { "Retry-After": String(Math.ceil(result.retryAfterMs / 1000)) } : {}),
   };
 }
+
+export async function limitUserMutation(
+  userId: string,
+  bucket: string,
+  limit: number,
+  windowMs = 60_000,
+): Promise<Response | null> {
+  const result = await checkRateLimit({ key: `${bucket}:${userId}`, limit, windowMs });
+  if (result.success) return null;
+  return Response.json(
+    { error: "Too many requests. Please wait a moment and try again." },
+    { status: 429, headers: createRateLimitHeaders(result) },
+  );
+}

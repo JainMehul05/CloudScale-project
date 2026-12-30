@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { enqueueDeployment } from "@/lib/deployment-queue";
+import { limitUserMutation } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,8 @@ async function handlePOST(
     }
 
     const userId = session.user.id;
+    const limited = await limitUserMutation(userId, "project-deploy", 30);
+    if (limited) return limited;
     const { id: projectId } = await params;
 
     const project = await checkProjectOwnership(projectId, userId);

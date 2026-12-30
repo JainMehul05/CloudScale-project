@@ -2,6 +2,7 @@ import { isClerkMode, legacyEndpointGoneResponse } from "@/lib/auth-mode";
 import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { limitUserMutation } from "@/lib/ratelimit";
 
 async function handlePATCH(request: Request) {
   if (isClerkMode()) return legacyEndpointGoneResponse();
@@ -9,6 +10,8 @@ async function handlePATCH(request: Request) {
   const session = await auth();
   const id = session?.user?.id;
   if (!id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const limited = await limitUserMutation(id, "auth-mutate", 30);
+  if (limited) return limited;
 
   const body = await request.json().catch(() => null);
   if (typeof body?.name !== "string" || !body.name.trim() || body.name.trim().length > 100) {

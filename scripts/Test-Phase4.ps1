@@ -204,6 +204,7 @@ try {
         $worker.environment.GIT_CONFIG_KEY_2 = 'safe.directory'
         $worker.environment.GIT_CONFIG_VALUE_2 = '/fixtures/repository'
         $worker.environment.GIT_ALLOW_PROTOCOL = 'https:file'
+        $worker.environment.CLOUDSCALE_ALLOW_FILE_GIT_FIXTURE = '1'
         if ($runPhase5) {
             $firstSha = (& git -C $fixturePath rev-parse HEAD).Trim()
             $fixtureServer = Join-Path $fixturePath 'server.cjs'

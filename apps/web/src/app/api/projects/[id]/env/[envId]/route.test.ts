@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth-session", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/ratelimit", () => ({ limitUserMutation: async () => null }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     project: { findUnique: mocks.projectFind },

@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/root/.cache/prisma,sharing=locked \
 COPY apps/worker/worker.js apps/worker/cleanup-container.js apps/worker/docker-build.js apps/worker/docker-client.js apps/worker/isolated-builder.js apps/worker/lifecycle-worker.js apps/worker/git-repository.js ./apps/worker/
 COPY apps/worker/github-deployments.js ./apps/worker/
 COPY apps/worker/worker-metrics.js apps/worker/workload-samples.js ./apps/worker/
-COPY apps/worker/deployment-notifications.js apps/worker/reconcile-interrupted.js ./apps/worker/
+COPY apps/worker/deployment-notifications.js apps/worker/reconcile-interrupted.js apps/worker/cleanup-records.js apps/worker/env-crypto.js ./apps/worker/
 COPY packages/github.cjs ./packages/
 COPY packages/observability.cjs ./packages/
 COPY packages/redis.cjs packages/redis.d.cts ./packages/

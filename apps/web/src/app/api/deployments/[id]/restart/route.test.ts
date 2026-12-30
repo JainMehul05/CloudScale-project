@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth-session", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/ratelimit", () => ({ limitUserMutation: async () => null }));
 vi.mock("@/lib/prisma", () => ({ prisma: { deployment: mocks.deployment, project: mocks.project } }));
 vi.mock("@/lib/deployment-queue", () => ({ enqueueDeployment: mocks.enqueueDeployment }));
 vi.mock("@/lib/requeue-github-deployment", () => ({ requeueGitHubDeployment: mocks.requeueGitHubDeployment }));

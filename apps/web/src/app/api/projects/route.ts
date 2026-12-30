@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth-session";
 import { workloadUrl } from "@/lib/workload-url";
 import { prisma } from "@/lib/prisma";
 import { enqueueDeployment } from "@/lib/deployment-queue";
+import { limitUserMutation } from "@/lib/ratelimit";
 import { createQueuedProject } from "@/lib/create-queued-project";
 
 export const dynamic = "force-dynamic";
@@ -79,6 +80,8 @@ async function handlePOST(request: Request) {
     }
 
     const userId = session.user.id;
+    const limited = await limitUserMutation(userId, "projects-create", 20);
+    if (limited) return limited;
 
     const body = await request.json().catch(() => null);
     const name = typeof body?.name === "string" ? body.name.trim() : "";

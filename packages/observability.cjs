@@ -25,10 +25,16 @@ function redactText(input, values = []) {
   let text = String(input);
   if (text.length > 65536) return '[oversized record omitted]';
   text = text.replace(/\0/g, '');
-  // Redis credentials are commonly mounted rather than stored in the environment.
+  // Redis and metrics credentials are commonly mounted rather than stored in the environment.
   let mountedRedisPassword;
+  let mountedMetricsToken;
   try { mountedRedisPassword = redisPassword(); } catch { /* connection setup reports invalid configuration */ }
-  const secrets = [...values, mountedRedisPassword, ...protectedEnvironmentNames.map(name => process.env[name])]
+  try {
+    if (process.env.CLOUDSCALE_METRICS_TOKEN_FILE) {
+      mountedMetricsToken = readFileSync(process.env.CLOUDSCALE_METRICS_TOKEN_FILE, 'utf8').trim();
+    }
+  } catch { /* scrape auth handles unreadable token files */ }
+  const secrets = [...values, mountedRedisPassword, mountedMetricsToken, ...protectedEnvironmentNames.map(name => process.env[name])]
     .filter(value => typeof value === 'string' && value.length >= 4)
     .sort((a, b) => b.length - a.length);
   for (const value of new Set(secrets)) {

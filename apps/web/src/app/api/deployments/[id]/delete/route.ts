@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { LifecycleQueueError, requestContainerLifecycle } from "@/lib/lifecycle-queue";
+import { limitUserMutation } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,8 @@ async function handleDELETE(
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const limited = await limitUserMutation(session.user.id, "deploy-lifecycle", 30);
+    if (limited) return limited;
 
     const { id: deploymentId } = await params;
 

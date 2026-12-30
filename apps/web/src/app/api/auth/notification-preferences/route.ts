@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { isEmailDeliveryConfigured } from "@/lib/email";
 import { observeRoute } from "@/lib/telemetry";
+import { limitUserMutation } from "@/lib/ratelimit";
 
 async function getPreferences() {
   const userId = (await auth())?.user?.id;
@@ -25,6 +26,8 @@ async function getPreferences() {
 async function updatePreferences(request: Request) {
   const userId = (await auth())?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const limited = await limitUserMutation(userId, "auth-mutate", 30);
+  if (limited) return limited;
   const body = await request.json().catch(() => null);
   if (typeof body?.deploymentNotifications !== "boolean") {
     return NextResponse.json({ error: "Choose whether to receive deployment outcome emails." }, { status: 400 });

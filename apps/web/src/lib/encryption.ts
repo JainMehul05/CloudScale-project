@@ -3,37 +3,49 @@ import { promisify } from 'util';
 
 const scryptAsync = promisify(scrypt);
 
-const deriveKey = async (password: string): Promise<Buffer> => {
+const deriveV1Key = async (password: string): Promise<Buffer> => {
   const salt = Buffer.from('cloudscale-salt-v1', 'utf8');
   return (await scryptAsync(password, salt, 32)) as Buffer;
 };
 
-let cachedKey: Buffer | null = null;
+let cachedV1Key: Buffer | null = null;
+let cachedV1Password: string | null = null;
 
-const getKey = async (): Promise<Buffer> => {
-  if (!cachedKey) {
-    const password = process.env.ENV_ENCRYPTION_KEY;
-    if (!password) throw new Error("ENV_ENCRYPTION_KEY is required");
-    cachedKey = await deriveKey(password);
+const getPassword = (): string => {
+  const password = process.env.ENV_ENCRYPTION_KEY;
+  if (!password) throw new Error("ENV_ENCRYPTION_KEY is required");
+  return password;
+};
+
+const getV1Key = async (): Promise<Buffer> => {
+  const password = getPassword();
+  if (!cachedV1Key || cachedV1Password !== password) {
+    cachedV1Key = await deriveV1Key(password);
+    cachedV1Password = password;
   }
-  return cachedKey;
+  return cachedV1Key;
 };
 
 export interface EncryptedData {
+  v?: 2;
+  salt?: string;
   iv: string;
   tag: string;
   data: string;
 }
 
 export const encrypt = async (plaintext: string): Promise<EncryptedData> => {
-  const key = await getKey();
+  const salt = randomBytes(16);
+  const key = (await scryptAsync(getPassword(), salt, 32)) as Buffer;
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
-  
+
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
-  
+
   return {
+    v: 2,
+    salt: salt.toString('base64'),
     iv: iv.toString('base64'),
     tag: tag.toString('base64'),
     data: encrypted.toString('base64'),
@@ -41,14 +53,17 @@ export const encrypt = async (plaintext: string): Promise<EncryptedData> => {
 };
 
 export const decrypt = async (encryptedData: EncryptedData): Promise<string> => {
-  const key = await getKey();
+  const key =
+    encryptedData.v === 2 && typeof encryptedData.salt === 'string' && encryptedData.salt.length > 0
+      ? ((await scryptAsync(getPassword(), Buffer.from(encryptedData.salt, 'base64'), 32)) as Buffer)
+      : await getV1Key();
   const iv = Buffer.from(encryptedData.iv, 'base64');
   const tag = Buffer.from(encryptedData.tag, 'base64');
   const data = Buffer.from(encryptedData.data, 'base64');
-  
+
   const decipher = createDecipheriv('aes-256-gcm', key, iv);
   decipher.setAuthTag(tag);
-  
+
   const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
   return decrypted.toString('utf8');
 };

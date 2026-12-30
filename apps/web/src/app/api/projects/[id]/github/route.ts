@@ -2,6 +2,7 @@ import { observeRoute } from "@/lib/telemetry";
 import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { parseGitHubSettings } from "@/lib/github-settings";
+import { limitUserMutation } from "@/lib/ratelimit";
 import { GitHubError, github, grantedInstallations, idPattern, installationToken, repositoryPath } from "../../../../../../../../packages/github.cjs";
 
 type Context = { params: Promise<{ id: string }> };
@@ -54,6 +55,8 @@ async function handlePUT(request: Request, context: Context) {
   const result = await ownedProject(context);
   if (result.error) return result.error;
   const project = result.project;
+  const limited = await limitUserMutation(project.userId, "github-connect", 30);
+  if (limited) return limited;
   const data = await request.json().catch(() => null);
   const config = parseGitHubSettings(data);
   if (!config || typeof data.installationId !== "string" || typeof data.repositoryId !== "string" ||
@@ -107,6 +110,8 @@ async function handleDELETE(request: Request, context: Context) {
   }
   const result = await ownedProject(context);
   if (result.error) return result.error;
+  const limited = await limitUserMutation(result.project.userId, "github-connect", 30);
+  if (limited) return limited;
   const projectId = result.project.id;
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId} FOR UPDATE`;

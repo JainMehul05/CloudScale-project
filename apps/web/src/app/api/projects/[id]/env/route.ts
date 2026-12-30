@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { encrypt, serializeEncrypted } from "@/lib/encryption";
+import { limitUserMutation } from "@/lib/ratelimit";
 
 type Environment = "DEVELOPMENT" | "PREVIEW" | "PRODUCTION";
 const VALID_ENVIRONMENTS: Environment[] = ["DEVELOPMENT", "PREVIEW", "PRODUCTION"];
@@ -76,6 +77,8 @@ async function handlePOST(
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const limited = await limitUserMutation(session.user.id, "env-mutate", 60);
+    if (limited) return limited;
 
     const { id: projectId } = await params;
 

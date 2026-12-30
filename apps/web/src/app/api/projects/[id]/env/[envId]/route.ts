@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { encrypt, serializeEncrypted } from "@/lib/encryption";
+import { limitUserMutation } from "@/lib/ratelimit";
 
 async function checkProjectOwnership(projectId: string, userId: string) {
   const project = await prisma.project.findUnique({
@@ -21,6 +22,8 @@ async function handlePATCH(
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const limited = await limitUserMutation(session.user.id, "env-mutate", 60);
+    if (limited) return limited;
 
     const { id: projectId, envId } = await params;
 
@@ -155,6 +158,8 @@ async function handleDELETE(
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const limited = await limitUserMutation(session.user.id, "env-mutate", 60);
+    if (limited) return limited;
 
     const { id: projectId, envId } = await params;
 

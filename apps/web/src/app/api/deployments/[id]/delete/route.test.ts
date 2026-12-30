@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth-session", () => ({ auth: async () => ({ user: { id: "owner" } }) }));
+vi.mock("@/lib/ratelimit", () => ({ limitUserMutation: async () => null }));
 vi.mock("@/lib/prisma", () => ({
   prisma: { deployment: { findUnique: mocks.findUnique, deleteMany: mocks.deleteMany } },
 }));

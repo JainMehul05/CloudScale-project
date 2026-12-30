@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { enqueueDeployment } from "@/lib/deployment-queue";
 import { requeueGitHubDeployment } from "@/lib/requeue-github-deployment";
+import { limitUserMutation } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,8 @@ async function handlePOST(
     }
 
     const userId = session.user.id;
+    const limited = await limitUserMutation(userId, "deploy-lifecycle", 30);
+    if (limited) return limited;
     const { id: deploymentId } = await params;
 
     const deployment = await checkDeploymentOwnership(deploymentId, userId);

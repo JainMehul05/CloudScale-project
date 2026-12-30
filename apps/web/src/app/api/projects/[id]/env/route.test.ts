@@ -5,6 +5,9 @@ import { NextRequest } from 'next/server';
 vi.mock('@/lib/auth-session', () => ({
   auth: vi.fn(),
 }));
+vi.mock('@/lib/ratelimit', () => ({
+  limitUserMutation: vi.fn().mockResolvedValue(null),
+}));
 
 // Mock the prisma module
 vi.mock('@/lib/prisma', () => ({

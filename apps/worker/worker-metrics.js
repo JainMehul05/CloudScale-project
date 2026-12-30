@@ -2,7 +2,11 @@ const { createServer } = require('node:http');
 const { statfs } = require('node:fs/promises');
 const telemetry = require('../../packages/observability.cjs');
 
-function startWorkerMetrics(queue, worker, redis, prisma) {
+function startWorkerMetrics(queue, worker, redis, prisma, getLifecycleWorker) {
+  const lifecycleRunning = () => {
+    const lifecycle = typeof getLifecycleWorker === 'function' ? getLifecycleWorker() : getLifecycleWorker;
+    return !getLifecycleWorker || Boolean(lifecycle?.isRunning?.());
+  };
   const state = telemetry.metrics();
   if (!state && process.env.CLOUDSCALE_WORKER_READINESS !== '1') return;
   const fallback = 9464;
@@ -32,7 +36,7 @@ function startWorkerMetrics(queue, worker, redis, prisma) {
     if (request.method === 'GET' && request.url === '/ready' &&
         process.env.CLOUDSCALE_WORKER_READINESS === '1' && request.socket.remoteAddress === '127.0.0.1') {
       try {
-        if (!worker.isRunning() || redis.status !== 'ready') return response.writeHead(503).end();
+        if (!worker.isRunning() || !lifecycleRunning() || redis.status !== 'ready') return response.writeHead(503).end();
         await Promise.all([prisma.$queryRaw`SELECT 1`, queue.getWaitingCount()]);
         return response.writeHead(200).end();
       } catch {
@@ -46,7 +50,7 @@ function startWorkerMetrics(queue, worker, redis, prisma) {
     try {
       sample();
       state.deps.set({ dependency: 'redis' }, Number(redis.status === 'ready'));
-      state.deps.set({ dependency: 'worker' }, Number(worker.isRunning() && redis.status === 'ready'));
+      state.deps.set({ dependency: 'worker' }, Number(worker.isRunning() && lifecycleRunning() && redis.status === 'ready'));
       const payload = await state.registry.metrics();
       response.writeHead(200, { 'Content-Type': state.registry.contentType, 'Cache-Control': 'no-store' }).end(payload);
     } catch {
