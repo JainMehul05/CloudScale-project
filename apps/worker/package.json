@@ -29,7 +29,7 @@
   },
   "devDependencies": {
     "@vitest/coverage-v8": "5.1.2",
-    "prisma": "^6.19.3",
+    "prisma": "^8.0.1",
     "vitest": "5.1.2"
   }
 }
