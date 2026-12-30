@@ -1,5 +1,6 @@
 import { observeRoute, redactText } from "@/lib/telemetry";
 import { ActivityAction, createActivityLog } from "@/lib/activity";
+import { limitUserMutation } from "@/lib/ratelimit";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-session";
 import { workloadUrl } from "@/lib/workload-url";
@@ -100,6 +101,9 @@ async function handlePATCH(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const limited = await limitUserMutation(session.user.id, "projects-mutate", 30);
+    if (limited) return limited;
+
     const { id: projectId } = await params;
     const project = await checkProjectOwnership(projectId, session.user.id);
 
@@ -160,6 +164,9 @@ async function handleDELETE(
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    const limited = await limitUserMutation(session.user.id, "projects-mutate", 30);
+    if (limited) return limited;
 
     const { id: projectId } = await params;
     const project = await checkProjectOwnership(projectId, session.user.id);
