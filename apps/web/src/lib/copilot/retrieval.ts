@@ -33,9 +33,27 @@ function allowed(chunks: Chunk[], userId: string, model: string, dimensions: num
       AND e."indexedAt" >= now() - interval '30 days'`;
 }
 
+async function resolveVectorType(): Promise<{ type: Prisma.Sql; distanceOp: Prisma.Sql }> {
+  const rows = await prisma.$queryRaw<{ schema: string }[]>`
+    SELECT n.nspname AS schema
+    FROM pg_extension e
+    JOIN pg_namespace n ON n.oid = e.extnamespace
+    WHERE e.extname = 'vector'
+    LIMIT 1`;
+  const schema = rows[0]?.schema;
+  if (!schema || !/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) {
+    throw new ProviderError("unavailable");
+  }
+  return {
+    type: Prisma.raw(`"${schema}".vector`),
+    distanceOp: Prisma.raw(`OPERATOR("${schema}".<=>)`),
+  };
+}
+
 async function indexAndSearch(
   userId: string, chunks: Chunk[], question: string, signal?: AbortSignal,
 ): Promise<Match[]> {
+  const vectorSpec = await resolveVectorType();
   const model = await embeddingNamespace(signal);
   const [query] = await embedTexts([question], signal);
   const scope = allowed(chunks, userId, model, query.length);
@@ -50,7 +68,7 @@ async function indexAndSearch(
       const vector = vectors[j];
       if (vector.length !== query.length) throw new ProviderError("invalid_response");
       rows.push(Prisma.sql`(${item.sourceKey}, ${item.deploymentId}::text, ${item.logId}::text, ${hash},
-        ${model}, ${query.length}::integer, ${JSON.stringify(vector)}::public.vector)`);
+        ${model}, ${query.length}::integer, ${JSON.stringify(vector)}::${vectorSpec.type})`);
     }
   }
   // Never commit partially computed batches or mix embeddings across a model replacement.
@@ -75,7 +93,7 @@ async function indexAndSearch(
       ORDER BY "indexedAt" LIMIT 128 FOR UPDATE SKIP LOCKED
     )`;
   return prisma.$queryRaw<Match[]>`
-    SELECT e."sourceKey", 1 - (e.embedding <=> ${JSON.stringify(query)}::public.vector) AS similarity
+    SELECT e."sourceKey", 1 - (e.embedding ${vectorSpec.distanceOp} ${JSON.stringify(query)}::${vectorSpec.type}) AS similarity
     ${scope} ORDER BY similarity DESC, e."sourceKey"`;
 }
 
@@ -118,7 +136,7 @@ export async function getEvidence(
   if (!query) throw new ProviderError("input_limit");
   const candidates = await readCandidates(userId, deploymentId, clean);
   const [database] = await prisma.$queryRaw<{ ready: boolean }[]>`
-    SELECT to_regclass('public."CopilotEmbedding"') IS NOT NULL AS ready`;
+    SELECT to_regclass('"CopilotEmbedding"') IS NOT NULL AS ready`;
   if (!database.ready) return rankEvidence(candidates, [], query);
   const matches = await indexAndSearch(userId, candidates.map(chunk), query, signal);
   signal?.throwIfAborted();

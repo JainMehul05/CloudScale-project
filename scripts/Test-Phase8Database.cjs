@@ -89,7 +89,29 @@ async function main() {
         deploy(lineage, schema(lineage));
         assert.equal(sql(id, lineage, `SELECT d.status FROM "Deployment" d JOIN "Project" p ON p.id=d."projectId"
           JOIN "User" u ON u.id=p."userId" WHERE u.id='owner' AND d.id='deployment';`), 'FAILED');
-        console.log('PASS ' + lineage + ' historical → Phase 7 → injected rollback → Phase 8, retry and ownership preservation.');
+        assert.equal(sql(id, lineage, `SELECT 'search_path=pg_catalog, public, pg_temp' = ANY(proconfig)
+          FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE n.nspname='public' AND p.proname='cloudscale_enqueue_deployment_notice';`), 't');
+        const shadowCount = sql(id, lineage, `
+          INSERT INTO "User" (id,email,"emailVerified","deploymentNotifications","updatedAt")
+            VALUES ('notice-owner','notice@example.test',now(),true,now()),
+                   ('disabled-owner','disabled@example.test',now(),true,now());
+          UPDATE "User" SET "identityDisabledAt"=now() WHERE id='disabled-owner';
+          INSERT INTO "Project" (id,name,"githubRepo",port,"userId")
+            VALUES ('notice-proj','notice-demo','https://github.com/test/demo',3091,'notice-owner'),
+                   ('disabled-proj','disabled-demo','https://github.com/test/demo',3092,'disabled-owner');
+          INSERT INTO "Deployment" (id,"projectId",status,"updatedAt")
+            VALUES ('notice-dep','notice-proj','BUILDING',now()),
+                   ('disabled-dep','disabled-proj','BUILDING',now());
+          CREATE TEMP TABLE "NotificationDelivery" ("id" text, "userId" text, "deploymentId" text, "projectName" text, "outcome" text);
+          SET search_path = pg_catalog;
+          UPDATE public."Deployment" SET status='FAILED' WHERE id IN ('notice-dep','disabled-dep');
+          RESET search_path;
+          SELECT count(*) FROM pg_temp."NotificationDelivery";`);
+        assert.equal(shadowCount, '0');
+        assert.equal(sql(id, lineage, `SELECT count(*) FROM "NotificationDelivery" WHERE "deploymentId"='notice-dep' AND outcome='FAILED';`), '1');
+        assert.equal(sql(id, lineage, `SELECT count(*) FROM "NotificationDelivery" WHERE "deploymentId"='disabled-dep';`), '0');
+        console.log('PASS ' + lineage + ' historical → Phase 7 → injected rollback → Phase 8, trigger search_path pin, retry and ownership preservation.');
       } finally {
         assert.ok(stage.startsWith(join(tmpdir(), 'cs-p8-migrations-')));
         rmSync(stage, { recursive: true, force: true });

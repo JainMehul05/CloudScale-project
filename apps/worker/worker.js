@@ -896,7 +896,7 @@ async function maintainCopilot() {
     await prisma.$executeRaw`DELETE FROM "CopilotActionProposal" WHERE id IN (
       SELECT id FROM "CopilotActionProposal" WHERE "expiresAt" < ${cutoff} LIMIT 250
     )`;
-    const [vector] = await prisma.$queryRaw`SELECT to_regclass('public."CopilotEmbedding"') IS NOT NULL AS ready`;
+    const [vector] = await prisma.$queryRaw`SELECT to_regclass('"CopilotEmbedding"') IS NOT NULL AS ready`;
     if (vector.ready) await prisma.$executeRaw`DELETE FROM "CopilotEmbedding" WHERE "sourceKey" IN (
       SELECT "sourceKey" FROM "CopilotEmbedding" WHERE "indexedAt" < now() - interval '30 days'
       ORDER BY "indexedAt" LIMIT 250

@@ -1,5 +1,6 @@
 import { observeRoute } from "@/lib/telemetry";
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 async function handleGET() {
@@ -19,7 +20,13 @@ async function handleGET() {
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    console.error("Health check failed:", error);
+    // Never log raw database exceptions, URLs, credentials, or query payloads.
+    const code = error instanceof Prisma.PrismaClientKnownRequestError ? error.code
+      : error instanceof Prisma.PrismaClientInitializationError ? error.errorCode : undefined;
+    console.error("Health check failed", {
+      failure: code && /^P\d{4}$/.test(code) ? code
+        : error instanceof Prisma.PrismaClientInitializationError ? "initialization" : "unknown",
+    });
     return NextResponse.json(
       { 
         status: "unhealthy", 

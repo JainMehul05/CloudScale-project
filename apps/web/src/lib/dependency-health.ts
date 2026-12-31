@@ -23,22 +23,25 @@ async function pingDatabase() {
 }
 
 async function pingRedis() {
-  const client = new Redis({
-    ...redisConnectionOptions(),
-    connectTimeout: 1000,
-    commandTimeout: 1000,
-    enableOfflineQueue: false,
-    retryStrategy: () => null,
-    lazyConnect: true,
-  });
-  client.on("error", () => {});
+  let client: Redis | undefined;
   try {
+    const connection = redisConnectionOptions();
+    const timeoutMs = connection.tls ? 2500 : 1000;
+    client = new Redis({
+      ...connection,
+      connectTimeout: timeoutMs,
+      commandTimeout: timeoutMs,
+      enableOfflineQueue: false,
+      retryStrategy: () => null,
+      lazyConnect: true,
+    });
+    client.on("error", () => {});
     await client.connect();
     return await client.ping() === "PONG";
   } catch {
     return false;
   } finally {
-    client.disconnect();
+    client?.disconnect();
   }
 }
 
