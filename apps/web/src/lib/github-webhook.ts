@@ -1,3 +1,4 @@
+import { boundedBody, WebhookError } from "./webhook-body";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { commitPattern, idPattern } from "../../../../packages/github.cjs";
 
@@ -6,13 +7,8 @@ export type GitHubEvent =
   | { kind: "pull"; repositoryId: string; number: number }
   | { kind: "revoked"; repositoryIds: string[] | null };
 
-export class WebhookError extends Error {
-  constructor(readonly status: number) {
-    super("Webhook request rejected");
-  }
-}
+export { WebhookError };
 
-const maxBytes = 1024 * 1024;
 const deliveryPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 function object(value: unknown): Record<string, unknown> {
@@ -25,28 +21,6 @@ function id(value: unknown) {
     throw new WebhookError(400);
   }
   return String(value);
-}
-
-async function boundedBody(request: Request) {
-  if (Number(request.headers.get("content-length")) > maxBytes) throw new WebhookError(413);
-  const reader = request.body?.getReader();
-  if (!reader) throw new WebhookError(400);
-  const parts: Uint8Array[] = [];
-  let bytes = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return Buffer.concat(parts, bytes);
-      bytes += value.byteLength;
-      if (bytes > maxBytes) {
-        await reader.cancel();
-        throw new WebhookError(413);
-      }
-      parts.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
 }
 
 export async function readGitHubDelivery(request: Request, secret: string) {

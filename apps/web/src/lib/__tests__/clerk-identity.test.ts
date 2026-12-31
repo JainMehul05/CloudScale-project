@@ -26,7 +26,7 @@ vi.mock("@/lib/prisma", () => ({
     auditLog: { create: mocks.audit },
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>) =>
       fn({
-        clerkWebhookDelivery: { create: mocks.createDelivery },
+        clerkWebhookDelivery: { createMany: mocks.createDelivery },
         clerkIdentityState: { findUnique: mocks.findState, upsert: mocks.upsertState },
         user: { findUnique: mocks.findUser, update: mocks.updateUser, updateMany: mocks.updateManyUser },
         auditLog: { create: mocks.audit },
@@ -64,7 +64,7 @@ describe("clerk-identity", () => {
     mocks.findState.mockResolvedValue(null);
     mocks.findUser.mockResolvedValue(null);
     mocks.upsertState.mockResolvedValue({});
-    mocks.createDelivery.mockResolvedValue({});
+    mocks.createDelivery.mockResolvedValue({ count: 1 });
     mocks.updateManyUser.mockResolvedValue({ count: 1 });
   });
 
@@ -98,6 +98,17 @@ describe("clerk-identity", () => {
     expect(mocks.updateManyUser).not.toHaveBeenCalled();
   });
 
+  it("denies fixture claims against historical accounts", async () => {
+    mocks.findUser.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: "internal-uuid", email: "alex@example.com", clerkUserId: null, identityDisabledAt: null,
+    });
+    const result = await resolveCloudScaleUser("user_abc123", async () => ({
+      ...remoteBase, externalId: "internal-uuid", privateMetadata: { cloudscaleMigration: "synthetic-fixture-v1" },
+    }));
+    expect(result).toEqual({ ok: false, reason: "account_claim_required" });
+    expect(mocks.updateManyUser).not.toHaveBeenCalled();
+  });
+
   it("links an existing user only with matching externalId and server migration marker", async () => {
     mocks.findUser
       .mockResolvedValueOnce(null)
@@ -106,7 +117,7 @@ describe("clerk-identity", () => {
     const result = await resolveCloudScaleUser("user_abc123", async () => ({
       ...remoteBase,
       externalId: "internal-uuid",
-      privateMetadata: { cloudscaleMigration: "synthetic-fixture-v1" },
+      privateMetadata: { cloudscaleMigration: "verified-v1" },
     }));
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.user.id).toBe("internal-uuid");
@@ -132,13 +143,20 @@ describe("clerk-identity", () => {
       data: { id: "user_abc123", updated_at: 2000, first_name: "Alex", last_name: "M", image_url: "", banned: false, locked: false },
     } as unknown as WebhookEvent;
 
-    mocks.createDelivery.mockRejectedValueOnce(
-      new Prisma.PrismaClientKnownRequestError("Duplicate", { code: "P2002", clientVersion: "6.19.3" })
-    );
+    mocks.createDelivery.mockResolvedValueOnce({ count: 0 });
     expect(await processClerkWebhookEvent(evt, "msg_dup")).toEqual({ ok: true, status: "duplicate" });
+    expect(mocks.findState).not.toHaveBeenCalled();
 
     mocks.findState.mockResolvedValueOnce({ clerkUserId: "user_abc123", lastEventAt: BigInt(9999), deletedAt: null });
     expect(await processClerkWebhookEvent(evt, "msg_stale")).toEqual({ ok: true, status: "stale" });
+  });
+
+  it("propagates later unique conflicts so rolled-back deliveries can be retried", async () => {
+    const event = { type: "user.updated", timestamp: 2000, data: { id: "user_abc123" } } as WebhookEvent;
+    const conflict = new Prisma.PrismaClientKnownRequestError("Unique", { code: "P2002", clientVersion: "6.19.3" });
+    mocks.upsertState.mockRejectedValueOnce(conflict);
+    await expect(processClerkWebhookEvent(event, "msg_retry")).rejects.toBe(conflict);
+    expect(await processClerkWebhookEvent(event, "msg_retry")).toEqual({ ok: true, status: "processed" });
   });
 
   it("disables user on user.deleted without deleting projects or deployments", async () => {

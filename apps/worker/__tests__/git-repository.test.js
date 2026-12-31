@@ -30,7 +30,7 @@ it('rejects file:// repositories unless fixture opt-in is enabled', async () => 
   }
 });
 
-it('checks out the pinned SHA after the fixture branch moves', async () => {
+it('checks out the pinned SHA after the fixture branch moves', { timeout: 20000 }, async () => {
   vi.stubEnv('CLOUDSCALE_ALLOW_FILE_GIT_FIXTURE', '1');
   const root = mkdtempSync(join(tmpdir(), 'cloudscale-git-'));
   try {

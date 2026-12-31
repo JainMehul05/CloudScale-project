@@ -22,7 +22,6 @@ import { prisma } from "@/lib/prisma";
 import { AuditAction, createAuditLog } from "@/lib/audit";
 
 const CLERK_USER_ID = /^user_[A-Za-z0-9]+$/;
-const APPROVED_MIGRATION_MARKERS = new Set(["verified-v1", "synthetic-fixture-v1"]);
 
 export interface ResolvedCloudScaleUser {
   id: string;
@@ -193,8 +192,7 @@ export async function resolveCloudScaleUser(
       !existingByEmail.identityDisabledAt &&
       (!existingByEmail.lockedUntil || existingByEmail.lockedUntil <= now) &&
       remote.externalId === existingByEmail.id &&
-      typeof marker === "string" &&
-      APPROVED_MIGRATION_MARKERS.has(marker);
+      marker === "verified-v1";
 
     if (!isApprovedMigration) {
       await prisma.clerkIdentityState.upsert({
@@ -314,108 +312,106 @@ export async function processClerkWebhookEvent(
   const eventTs = extractEventTimestamp(event);
   const now = new Date();
 
-  try {
-    return await prisma.$transaction(async (tx) => {
-      await tx.clerkWebhookDelivery.create({ data: { id: deliveryId } });
+  return prisma.$transaction(async (tx) => {
+    // Only the delivery key identifies a replay. Later conflicts must roll back and retry.
+    const delivery = await tx.clerkWebhookDelivery.createMany({
+      data: [{ id: deliveryId }],
+      skipDuplicates: true,
+    });
+    if (delivery.count === 0) return { ok: true, status: "duplicate" as const };
 
-      const existingState = await tx.clerkIdentityState.findUnique({ where: { clerkUserId } });
+    const existingState = await tx.clerkIdentityState.findUnique({ where: { clerkUserId } });
 
-      // Terminal deletion always wins even if an earlier conflict record or clock skew exists.
-      if (event.type === "user.deleted") {
-        const nextEventAt = existingState && existingState.lastEventAt > eventTs ? existingState.lastEventAt : eventTs;
-        await tx.clerkIdentityState.upsert({
-          where: { clerkUserId },
-          create: { clerkUserId, lastEventAt: nextEventAt, deletedAt: now },
-          update: { lastEventAt: nextEventAt, deletedAt: now },
-        });
-        const disabled = await tx.user.updateMany({
-          where: { clerkUserId, identityDisabledAt: null },
-          data: { identityDisabledAt: now },
-        });
-        if (disabled.count) {
-          const affected = await tx.user.findUnique({ where: { clerkUserId }, select: { id: true } });
-          if (affected) {
-            await tx.auditLog.create({
-              data: { userId: affected.id, action: AuditAction.CLERK_WEBHOOK_DELETED, metadata: { deliveryId } },
-            });
-          }
-        }
-        return { ok: true, status: "processed" as const };
-      }
-
-      if (existingState && existingState.lastEventAt > eventTs) {
-        return { ok: true, status: "stale" as const };
-      }
-
-      // If already deleted, never resurrect via a delayed create/update event.
-      if (existingState?.deletedAt) {
-        return { ok: true, status: "stale" as const };
-      }
-
-      const payload = event.data as ClerkUserWebhookData;
-      const isProviderDisabled = Boolean(payload.banned || payload.locked);
-      const nextProviderDisabledAt = isProviderDisabled ? now : null;
-
+    // Terminal deletion always wins even if an earlier conflict record or clock skew exists.
+    if (event.type === "user.deleted") {
+      const nextEventAt = existingState && existingState.lastEventAt > eventTs ? existingState.lastEventAt : eventTs;
       await tx.clerkIdentityState.upsert({
         where: { clerkUserId },
-        create: { clerkUserId, lastEventAt: eventTs, providerDisabledAt: nextProviderDisabledAt },
-        update: { lastEventAt: eventTs, providerDisabledAt: nextProviderDisabledAt },
+        create: { clerkUserId, lastEventAt: nextEventAt, deletedAt: now },
+        update: { lastEventAt: nextEventAt, deletedAt: now },
       });
-
-      const mapped = await tx.user.findUnique({
-        where: { clerkUserId },
-        select: { id: true, email: true, identityDisabledAt: true },
+      const disabled = await tx.user.updateMany({
+        where: { clerkUserId, identityDisabledAt: null },
+        data: { identityDisabledAt: now },
       });
-      if (mapped) {
-        const displayName = buildDisplayName(payload.first_name, payload.last_name);
-        const hasImageField = Object.prototype.hasOwnProperty.call(payload, "image_url");
-        const image = hasImageField ? (payload.image_url || null) : undefined;
-        const shouldClearDisabled = !isProviderDisabled && Boolean(existingState?.providerDisabledAt);
-
-        let syncedEmail: string | undefined;
-        if (payload.primary_email_address_id && Array.isArray(payload.email_addresses)) {
-          const primary = payload.email_addresses.find((entry) => entry.id === payload.primary_email_address_id);
-          if (primary?.verification?.status === "verified" && typeof primary.email_address === "string") {
-            const normalized = primary.email_address.trim().toLowerCase();
-            if (normalized && normalized !== mapped.email) {
-              const conflict = await tx.user.findUnique({ where: { email: normalized }, select: { id: true } });
-              if (!conflict) {
-                syncedEmail = normalized;
-              } else if (conflict.id !== mapped.id) {
-                await tx.auditLog.create({
-                  data: {
-                    userId: mapped.id,
-                    action: AuditAction.CLERK_IDENTITY_CONFLICT,
-                    metadata: { deliveryId, reason: "email_update_collision" },
-                  },
-                });
-              }
-            }
-          }
-        }
-
-        await tx.user.update({
-          where: { id: mapped.id },
-          data: {
-            ...(displayName !== null ? { name: displayName } : {}),
-            ...(syncedEmail !== undefined ? { email: syncedEmail, emailVerified: now } : {}),
-            ...(image !== undefined ? { image } : {}),
-            ...(isProviderDisabled ? { identityDisabledAt: now } : {}),
-            ...(shouldClearDisabled ? { identityDisabledAt: null } : {}),
-          },
-        });
-        if (isProviderDisabled) {
+      if (disabled.count) {
+        const affected = await tx.user.findUnique({ where: { clerkUserId }, select: { id: true } });
+        if (affected) {
           await tx.auditLog.create({
-            data: { userId: mapped.id, action: AuditAction.CLERK_WEBHOOK_DISABLED, metadata: { deliveryId } },
+            data: { userId: affected.id, action: AuditAction.CLERK_WEBHOOK_DELETED, metadata: { deliveryId } },
           });
         }
       }
       return { ok: true, status: "processed" as const };
-    });
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return { ok: true, status: "duplicate" };
     }
-    throw error;
-  }
+
+    if (existingState && existingState.lastEventAt > eventTs) {
+      return { ok: true, status: "stale" as const };
+    }
+
+    // If already deleted, never resurrect via a delayed create/update event.
+    if (existingState?.deletedAt) {
+      return { ok: true, status: "stale" as const };
+    }
+
+    const payload = event.data as ClerkUserWebhookData;
+    const isProviderDisabled = Boolean(payload.banned || payload.locked);
+    const nextProviderDisabledAt = isProviderDisabled ? now : null;
+
+    await tx.clerkIdentityState.upsert({
+      where: { clerkUserId },
+      create: { clerkUserId, lastEventAt: eventTs, providerDisabledAt: nextProviderDisabledAt },
+      update: { lastEventAt: eventTs, providerDisabledAt: nextProviderDisabledAt },
+    });
+
+    const mapped = await tx.user.findUnique({
+      where: { clerkUserId },
+      select: { id: true, email: true, identityDisabledAt: true },
+    });
+    if (mapped) {
+      const displayName = buildDisplayName(payload.first_name, payload.last_name);
+      const hasImageField = Object.prototype.hasOwnProperty.call(payload, "image_url");
+      const image = hasImageField ? (payload.image_url || null) : undefined;
+      const shouldClearDisabled = !isProviderDisabled && Boolean(existingState?.providerDisabledAt);
+
+      let syncedEmail: string | undefined;
+      if (payload.primary_email_address_id && Array.isArray(payload.email_addresses)) {
+        const primary = payload.email_addresses.find((entry) => entry.id === payload.primary_email_address_id);
+        if (primary?.verification?.status === "verified" && typeof primary.email_address === "string") {
+          const normalized = primary.email_address.trim().toLowerCase();
+          if (normalized && normalized !== mapped.email) {
+            const conflict = await tx.user.findUnique({ where: { email: normalized }, select: { id: true } });
+            if (!conflict) {
+              syncedEmail = normalized;
+            } else if (conflict.id !== mapped.id) {
+              await tx.auditLog.create({
+                data: {
+                  userId: mapped.id,
+                  action: AuditAction.CLERK_IDENTITY_CONFLICT,
+                  metadata: { deliveryId, reason: "email_update_collision" },
+                },
+              });
+            }
+          }
+        }
+      }
+
+      await tx.user.update({
+        where: { id: mapped.id },
+        data: {
+          ...(displayName !== null ? { name: displayName } : {}),
+          ...(syncedEmail !== undefined ? { email: syncedEmail, emailVerified: now } : {}),
+          ...(image !== undefined ? { image } : {}),
+          ...(isProviderDisabled ? { identityDisabledAt: now } : {}),
+          ...(shouldClearDisabled ? { identityDisabledAt: null } : {}),
+        },
+      });
+      if (isProviderDisabled) {
+        await tx.auditLog.create({
+          data: { userId: mapped.id, action: AuditAction.CLERK_WEBHOOK_DISABLED, metadata: { deliveryId } },
+        });
+      }
+    }
+    return { ok: true, status: "processed" as const };
+  });
 }

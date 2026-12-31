@@ -6,6 +6,31 @@ import { Deployment } from "@prisma/client";
 
 const MAX_PROXY_BODY_BYTES = 10 * 1024 * 1024;
 
+async function readProxyBody(request: NextRequest) {
+  if (Number(request.headers.get("content-length")) > MAX_PROXY_BODY_BYTES) {
+    await request.body?.cancel();
+    return null;
+  }
+  const reader = request.body?.getReader();
+  if (!reader) return undefined;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return Buffer.concat(chunks, size);
+      size += value.byteLength;
+      if (size > MAX_PROXY_BODY_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      if (value.byteLength) chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function checkDeploymentOwnership(deploymentId: string, userId: string) {
   const deployment = await prisma.deployment.findUnique({
     where: { id: deploymentId },
@@ -27,7 +52,13 @@ async function proxyRequest(deployment: Deployment, request: NextRequest) {
     ? `http://${deployment.containerName}:${deployment.containerPort || 3000}`
     : localUrl.origin;
   const path = request.nextUrl.pathname.replace(`/deployments/${deployment.id}`, "") || "/";
-  const search = request.nextUrl.search;
+  const destination = request.nextUrl.clone();
+  for (const key of [...destination.searchParams.keys()]) {
+    if (["x-vercel-protection-bypass", "x-vercel-set-bypass-cookie"].includes(key.toLowerCase())) {
+      destination.searchParams.delete(key);
+    }
+  }
+  const search = destination.search;
 
   const url = `${targetUrl}${path}${search}`;
 
@@ -37,6 +68,12 @@ async function proxyRequest(deployment: Deployment, request: NextRequest) {
   headers.delete("cookie");
   headers.delete("authorization");
   headers.delete("proxy-authorization");
+  headers.delete("x-vercel-protection-bypass");
+  headers.delete("x-vercel-set-bypass-cookie");
+  headers.delete("x-vercel-oidc-token");
+  // Fetch supplies framing for the validated body.
+  headers.delete("content-length");
+  headers.delete("transfer-encoding");
   for (const key of [...headers.keys()]) {
     if (key.toLowerCase().startsWith("x-clerk-")) headers.delete(key);
   }
@@ -44,16 +81,10 @@ async function proxyRequest(deployment: Deployment, request: NextRequest) {
   headers.set("x-forwarded-proto", "http");
 
   try {
-    let body: ArrayBuffer | undefined;
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      const contentLength = Number(request.headers.get("content-length") || "0");
-      if (Number.isFinite(contentLength) && contentLength > MAX_PROXY_BODY_BYTES) {
-        return NextResponse.json({ error: "Request body too large" }, { status: 413 });
-      }
-      body = await request.arrayBuffer();
-      if (body.byteLength > MAX_PROXY_BODY_BYTES) {
-        return NextResponse.json({ error: "Request body too large" }, { status: 413 });
-      }
+    const body = request.method === "GET" || request.method === "HEAD"
+      ? undefined : await readProxyBody(request);
+    if (body === null) {
+      return NextResponse.json({ error: "Request body too large" }, { status: 413 });
     }
     const response = await fetch(url, {
       method: request.method,
