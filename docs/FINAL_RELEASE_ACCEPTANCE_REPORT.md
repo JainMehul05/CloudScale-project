@@ -1,84 +1,85 @@
 # CloudScale — Final Pre-Deployment Release Acceptance Report
 
-- **Date:** 2026-12-30 (IST)
-- **Repository:** `https://github.com/JainMehul05/CloudScale-project` (`main`)
-- **Base commit audited:** `3ed10f750975ca344b5049e565b89057a7b0ad7b` (prior release acceptance pass; followed by this definitive hardening, Clerk-native Copilot browser, Redis auth, non-root runtime, independent review & documentation reconciliation pass)
-- **Final Verdict:** **`LOCAL RELEASE ACCEPTANCE CONDITIONALLY PASSED`**
-  *(Every locally achievable engineering, security-hardening, Redis auth, non-root UID 1000 container, Core/Phase 5/Phase 7/Phase 6A Compose, real-model Ollama + Clerk-native Copilot browser, database/pgvector recovery, `k6` baseline load, and accessibility/responsive check passed. Conditional solely on external/deferred owner prerequisites: Phase 6B billable AWS provisioning, live GitHub App + HTTPS webhooks, public HTTPS Clerk webhook endpoint & interactive GitHub OAuth / mailbox recovery, transactional mail & external Alertmanager receivers, physical Safari / assistive-technology QA, historical credential rotation, and public hostile multi-tenant isolated builder verification.)*
+- **Date:** 2026-12-31 (IST)
+- **Repository:** `https://github.com/JainMehul05/CloudScale-project`
+- **Branch / Base:** `preview/clerk-integration` (base `7939dbc2344608263991fe1d4b788b0624fffd77`, `main` = `fbeaf59`)
+- **Final Local Acceptance Verdict:** **`CONDITIONALLY PASSED`** (separate verdicts below)
 
 ---
 
-## Executive Summary
+## Separate Final Verdicts
 
-CloudScale completed its definitive pre-deployment acceptance pass directly on real local services (Docker Desktop, PostgreSQL 16 + `pgvector 0.8.7`, authenticated Redis 7 with AOF, Clerk development API, local Ollama v`0.40.21` on RTX 4050, `grafana/k6:1.6.0`, Terraform `1.13.5`, and Microsoft Edge `159` via Playwright).
-
-Key achievements since `3ed10f7`:
-1. **Redis authentication & snapshot-safe migration:** File-mounted secret (`CLOUDSCALE_REDIS_SECRET_FILE` → `/run/secrets/cloudscale_redis`), hashed ACL user via `infra/compose/redis-auth.sh`, shared `packages/redis.cjs` client helper across web and worker, snapshot-only upgrade guard, and live in-place conversion to AOF on the original `/data` volume (`DBSIZE=9`, anonymous `NOAUTH` and wrong-password `WRONGPASS` denied, authenticated `--ping` exit `0`).
-2. **Non-root UID 1000 & container hardening:** `cloudscale_web` and `cloudscale_worker` run as `node` (UID 1000) with `cap_drop: ["ALL"]`, `no-new-privileges:true`, `pids_limit: 256`, bounded logs, explicit local socket group on worker only, loopback `/ready` probe checking BullMQ/Redis/PostgreSQL, and isolated runtime mTLS configuration (`CLOUDSCALE_RUNTIME_DOCKER_HOST`/`CERT_PATH`) in `compose.aws.yml`.
-3. **Clerk-native Phase 8 Copilot browser workflow:** Replaced the legacy `/auth/signin` setup with real disposable Clerk test identities (all temporary identities cleaned up afterward; receipts verified). Exercised real `qwen3:4b-instruct-2507-q4_K_M` + `all-minilm:22m` inference, cancellation, citation links, deletion, provider transport outage/retry through the real handler, approved rollback to exact prior SHA with proxied HTTP check and matching audit event, two-tenant isolation (`404` Copilot/actions, `403` logs), guest `401`, and light-mode rollback contrast fix (`0` automated violations).
-4. **Interrupted pre-build reconciliation & provider-neutral config:** Added `apps/worker/reconcile-interrupted.js` to safely mark stale pre-build rows (`>24 h`, confirmed missing from Redis, zero containers/URLs) as `FAILED` while preserving history (reconciled the August `CLONING` record with all 34 ownership pairs matching backup). Added `CLOUDSCALE_PUBLIC_URL` and `CLOUDSCALE_ACTION_SIGNING_SECRET` with transitional legacy fallback.
-5. **Phase 7 collector-off retry & independent security/QA review fixes:** Added timeout/`EAI_AGAIN`-triggered private IPv4 health-check retry in `trusted-local` mode (`Phase7-fixed.log` **PASS**), then hardened it via independent review (`isolated` mode excluded, `timedOut` latched across retries), fixed IPv6 / IPv4-mapped IPv6 bypass in `isolated-builder.js`, closed `loadStream` fd leak, added `githubStatusAttempts`/`githubStatusRetryAt` reset in `reconcile-interrupted.js`, rejected credentialed `publicUrl` in `github-deployments.js`, enforced 32-char min on `CLOUDSCALE_ACTION_SIGNING_SECRET`, excluded `**/*.key` and TLS dirs in `.dockerignore`, tightened `release-cloudscale.sh` preflight checks, fixed `[E2]`/`[E6]` mobile chip wrapping in `copilot-workspace.css`, and cleaned up waits/unroute/finally blocks in `scripts/phase8-browser.cjs`.
-7. **Final automated closure hardening:** Added `lifecycleWorker` readiness check in `worker-metrics.js`, `CLOUDSCALE_METRICS_TOKEN_FILE` redaction in `packages/observability.cjs`, versioned per-record scrypt salt (`v2`) env encryption with backwards-compatible `v1` decryption (`encryption.ts` + `apps/worker/env-crypto.js`), automatic hourly TTL cleanup (`apps/worker/cleanup-records.js`: expired `VerificationToken`, `EmailOtpChallenge` > 24 h, `ClerkWebhookDelivery` > 30 d), removed public `clerkWebhookConfigured` from `providers-config/route.ts`, locked `GIT_ALLOW_PROTOCOL` to `https` unless `CLOUDSCALE_ALLOW_FILE_GIT_FIXTURE=1`, added per-user Redis rate limiting (`limitUserMutation`) across 14 mutating API routes, and enforced baseline `Content-Security-Policy: object-src 'none'; base-uri 'self'; frame-ancestors 'none'` in `next.config.ts` and `Caddyfile`.
-
----
-
-## Phase-by-Phase Acceptance Status
-
-| Phase | Scope | Status | Verification Evidence |
-| --- | --- | --- | --- |
-| **1 — Foundation** | Monorepo, builds, typecheck, lint, DB migrations, health/ready, backups | **PASS** | `tsc --noEmit` 0 errors; `eslint` 0/0; **`284/284` unit tests** (`47` files); `14` migration dirs (`16` live `_prisma_migrations` rows: `15` finished + `1` rolled back); PG dump/restore `21 users / 11 projects / 2 deployments` + `34/34` ownership pairs matched; live `/api/health`, `/api/ready`, worker `/ready` (incl. `lifecycleWorker`) `200`, `/api/projects` `401`. |
-| **2 — Deployment Engine** | Git clone, Docker build, env injection, health check, IPv6/isolated builder policy | **PASS** | `isolated-builder.test.js` (`18/18`), `docker-client.test.js` (`12/12`), `Full-recheck.log` & `Phase7-fixed.log` PASS; `CLOUDSCALE_PUBLIC_EXECUTION=1` hard-blocked. |
-| **3 — Lifecycle** | Start/stop/restart/cancel/delete, Redis auth/restart, stalled & interrupted recovery | **PASS** | `reconcile-interrupted.js` + `recovery-notifications.test.js` (`10/10`); authenticated Redis AOF live; `Full-recheck.log` & `Browser.log` PASS. |
-| **4 — Clerk Auth & Multi-Tenancy** | Clerk default, 2-tenant isolation, Svix webhooks, anti-takeover, legacy `410` | **PASS** (external: interactive GitHub OAuth, mailbox recovery, HTTPS Clerk webhook) | `clerk-e2e.cjs` v3 (`3ed10f7`): `21/21` isolation, `6/6` Svix, `0/0` Dark/Light axe; definitive run verified live Clerk test sessions in `ai-copilot/contrast/run.log` & all 7 legacy mutation routes returning `410`. |
-| **5 — GitHub CI/CD & Previews** | App discovery, signed webhooks, exact SHA, PR previews, fork denial, opt-in mail | **PASS (local fixture)** / **EXTERNAL (live App)** | `final/Phase5Browser.log` PASS (incl. local HTTP mail receiver opt-in/suppression, outage retry, PR isolation/cleanup, rollback, disconnect). |
-| **6A — Terraform & Cloud Compose** | VPC, EC2, IAM, SSM, IMDSv2, `compose.aws.yml` policy & local rehearsal | **PASS (offline / local)** | Terraform `1.13.5` `fmt`, `init -backend=false`, `validate`, `8/8` tests; `check-compose.sh` PASS; `infrastructure/cloud.log` PASS (HTTPS, restricted ingress, worker restart, teardown using `trusted-local` override). |
-| **6B — AWS Provisioning** | Live billable EC2/VPC/DNS/TLS provisioning | **DEFERRED** | Intentionally excluded (no billable AWS resources created). |
-| **7 — Observability** | Metrics, OTLP traces, Loki, Tempo, Grafana, alert fire/resolve, collector-off | **PASS (local)** / **EXTERNAL (alert receivers)** | `final/Phase7-fixed.log` PASS (collector-off workload probe passed with private IPv4 fallback in `trusted-local` mode; dashboards, scrapes, traces, logs, DB restart, alert fire/resolve, isolated teardown). |
-| **8 — Local AI Copilot** | Real Ollama (`qwen3` + `all-minilm`), `pgvector 0.8.7`, Clerk browser E2E, rollback | **PASS** | `ai-copilot/db-real.log` PASS; `ai-copilot/contrast/run.log` & `copilot-browser.json` PASS (Clerk-only browser, real rollback, audit, contrast); `vitest.evaluation.mts` `24/24` PASS (`3ed10f7`). |
-
----
-
-## Detailed Verification Matrix
-
-| Suite / Check | Result | Numbers / Evidence |
+| Acceptance Area | Verdict | Rationale |
 | --- | --- | --- |
-| `apps/web` TypeScript (`tsc --noEmit`) | **PASS** | `0` errors |
-| `apps/web` ESLint (`npm run lint`) | **PASS** | `0` errors, `0` warnings |
-| `apps/web` Vitest (`npm test`) | **PASS** | `35/35` files, **`205/205` tests** |
-| `apps/worker` Vitest (`npm test`) | **PASS** | `12/12` files, **`79/79` tests** (**`284/284` total**) |
-| `npm audit --audit-level=low` (full & `--omit=dev`) | **PASS** | `0` vulnerabilities (note: not a guarantee of complete security) |
-| `prisma validate` (`web` + `worker`) | **PASS** | Valid & byte-identical (`14` migration dirs) |
-| `bash -n` + `infra/scripts/check-compose.sh` | **PASS** | `release-cloudscale.sh`, `check-compose.sh`, `redis-auth.sh`; no worker socket in AWS `isolated` mode, `enable_icc: "false"` |
-| Docker production builds (`web` + `worker`) | **PASS** | Healthy as `node` (UID 1000), `read_only: true`, UID-1000 `tmpfs`, `mem_limit: 1024m`, `cap_drop: [ALL]`, `no-new-privileges:true`, `pids_limit: 256`, pinned `node:24-alpine` digest, test scripts excluded from worker |
-| Redis authentication, ACL & AOF migration | **PASS** | Original `/data` volume, `appendonly=yes`, anon `NOAUTH`, `FLUSHALL`/`FLUSHDB`/`CONFIG SET`/`ACL LIST`/`SHUTDOWN` return `NOPERM`, `ACL_DIRS=1`, auth `--ping` exit `0` |
-| DB backup & ownership check | **PASS** | `cloudscale-definitive-20261230-014620.dump` restored cleanly; `21/11/2`, `34/34` relationships matched |
-| `closure/Core.log` | **PASS** | Fresh closure run (`v2` crypto, `lifecycleWorker` `/ready`, TTL cleanup, strict `GIT_ALLOW_PROTOCOL`, mutation rate limits, CSP) |
-| `closure/Phase5Browser.log` | **PASS** | Fresh closure run: signed fixtures, GitHub outage retry, exact SHA, PR isolation, mail opt-in/suppression, rollback, teardown |
-| `closure/Phase7.log` | **PASS** | Fresh closure run: dashboards, scrapes, traces, logs, DB restart, alert fire/resolve, collector-off deploy, isolated teardown |
-| `closure/CloudCompose.log` & Terraform `1.13.5` | **PASS** | Fresh closure run: `read_only: true`/`tmpfs`/`mem_limit`/tightened Redis ACL Compose rehearsal (`trusted-local` override) + offline `fmt`/`init`/`validate`/`8/8` tests |
-| `closure/db-real.log`, `closure/eval-24.log` & `closure/phase8-browser/run.log` | **PASS** | Fresh `pgvector 0.8.7`, **`24/24` held-out Qwen3 eval** (min `2,265 ms`, med `3,037 ms`, max `9,640 ms`), Clerk-only Copilot browser, real rollback, outage/retry, 4-width `0` axe, contrast `[]`, `2/2` synthetic identities removed |
-| `verify-public-auth.cjs` & `scroll.log` | **PASS** | Fresh live CSP check: `publicAxe: 0`, `authAxe: 0`, `videoAdvancing: true`, `playbackToggles: 0`, `mobOverflow: false`, `errors: 0`, `lcpMs: 1920`, 3D stage `0 → 4 → 0` |
-| `grafana/k6:1.6.0` (`closure/k6-baseline.log`) | **PASS** | Fresh closure baseline: **`342` reqs**, `11.30/s`, **`0%` errors**, med `19.30 ms`, **p95 `50.41 ms`**, p99 `122.71 ms`, max `197.85 ms` *(earlier `3ed10f7` multi-profile run: `1,778` reqs, `0%` errors)* |
-| Protected 3D files & auth media | **PASS** | `InfrastructureScene.tsx`, `infrastructure-renderer.ts`, `living-timeline.ts` — **`0` diff**; `cloudscale-auth.mp4` + `.mp4.mp4` preserved |
-| Independent reviews (Security + QA/Docs) | **PASS** | Both completed (`PASS WITH NOTES`); all confirmed local defects fixed and unit-verified (`278/278`) |
-
-*(See: [FINAL_BUG_FIX_REPORT.md](FINAL_BUG_FIX_REPORT.md), [FINAL_SECURITY_ACCEPTANCE.md](FINAL_SECURITY_ACCEPTANCE.md), [FINAL_AI_COPILOT_EVALUATION.md](FINAL_AI_COPILOT_EVALUATION.md), [FINAL_FRONTEND_QA_REPORT.md](FINAL_FRONTEND_QA_REPORT.md), [FINAL_REMAINING_TASKS.md](FINAL_REMAINING_TASKS.md), and [DEFINITIVE_FINAL_RELEASE_PROGRESS.md](DEFINITIVE_FINAL_RELEASE_PROGRESS.md).)*
+| 1. Core local product acceptance | **PASSED** | `web` (`223/223`), `worker` (`85/85`), `tsc`, `eslint`, `next build`, live `/api/health`/`/api/ready`/worker `/ready` `200`, `pgvector 0.8.7` + `pg_dump`/`pg_restore`. |
+| 2. Controlled Preview integration acceptance | **CONDITIONALLY PASSED** | Supabase Preview (`sltupmsjnrfiodpnmnlw`) has `21` tables, `14` applied migrations, `0` public tables, `/api/health` `200`. Upstash Redis (`upstash-kv-rose-school`) is connected via `CLOUDSCALE_PREVIEW_REDIS_REDIS_URL`; `REDIS_URL` is not yet mapped in Vercel Preview (`/api/ready` `503`), and the 1 new forward migration (`20261231120000_pin_notification_trigger_search_path`) is pending deployment to `cs_preview`. |
+| 3. Live external service acceptance | **NOT PASSED** | Live Clerk webhook delivery on `34SxkHjC8BWrB81DNqEj1GS3EkgL` (`app.svix.com` cross-origin redacted), live Upstash `rediss://` handshake/BullMQ test, live GitHub App webhook/push/PR test, live Resend delivery, and external Alertmanager delivery remain unverified. |
+| 4. Authentication acceptance | **CONDITIONALLY PASSED** | Clerk Preview renders `200` with `clerkConfigured: true`, `clerkWebhookConfigured` hidden, bypass rotated (`Clerk Preview header 2026-12-31`), `synthetic-fixture-v1` removed in `7939dbc`, legacy routes return `410`; live Clerk webhook delivery + interactive OAuth/mailbox recovery remain pending. |
+| 5. AI Copilot acceptance | **PASSED (local)** / **DEFERRED (hosted inference)** | Live local Ollama (`127.0.0.1:21434`, `qwen3:4b-instruct-2507-q4_K_M` + `all-minilm:22m`): `24/24` held-out eval passed (`2026-12-31 12:23 IST`, avg `3625 ms`); `Test-Phase8Database.cjs --real` passed (`pgvector 0.8.7`). Schema-aware `OPERATOR("<schema>".<=>)` + `to_regclass('"CopilotEmbedding"')` implemented. Supabase Preview has no `vector` extension installed and Ollama remains local-only. |
+| 6. Security acceptance | **CONDITIONALLY PASSED** | `0` npm audit advisories (high & prod moderate), `24/27` mutating routes rate-limited (3 intentionally excluded), `CLOUDSCALE_PUBLIC_EXECUTION=0`, `REDIS_URL` redaction + strict TLS (`rejectUnauthorized: true`), sanitized `/api/health` logs, trigger `search_path` pinned (`pg_catalog, <schema>, pg_temp`), `SEC-11` closed. Conditional on historical credential rotation, `main` branch protection, and `SEC-01` host Docker socket for hostile multi-tenancy. |
+| 7. Automated regression acceptance | **PASSED** | Fresh run (`2026-12-31`): `36/36` web (`223/223`), `12/12` worker (`85/85`), `prisma validate` (`web` & `worker`), `tsc`, `eslint`, `next build --webpack`, `Test-Phase8Database.cjs --real`, `check-compose.sh`, Terraform `1.13.5` offline `init`/`validate`/`8/8`. |
+| 8. Repository and documentation acceptance | **CONDITIONALLY PASSED** | Docs updated, `main` branch protection (`404`) and GitHub topics (`[]`) require owner governance action. |
+| 9. Production-dependent acceptance | **DEFERRED — PRODUCTION ONLY** | AWS Phase 6B, permanent worker hosting, DNS/TLS, isolated hostile-workload builder/runtime infrastructure, production backups/DR, capacity testing, and physical-device/assistive QA remain excluded. |
 
 ---
 
-## Incremental Verification Timing & Honest Scope Caveats
+## Changes Applied in This Release Pass (on top of `7939dbc`)
 
-- All closure suites (`Core`, `verify-public-auth`, `CloudCompose`, `Phase5Browser`, `Phase7`, `db-real`, `eval-24` `24/24`, `Phase8 -CopilotBrowserOnly`, and `k6 baseline`) **ran freshly against the final closure code** under `D:\CloudScale-workspace\test-artifacts\definitive-final-release\closure`. Earlier `clerk-e2e.cjs` v3 (`21/21` isolation, `6/6` Svix, `12/12` Dark/Light axe) and `test-living-public.cjs` (11-viewport Edge + Firefox) remain archived from `3ed10f7` / `eae90dc`.
-- **Zero `npm audit` hits** does not guarantee complete security. **Zero `axe-core` findings** covers automated rules only (physical Safari, mobile devices, and screen readers remain untested). **Laptop `k6` snapshots** do not establish production capacity. **Redis internal traffic** remains plaintext TCP and **single shared user** (though destructive admin commands are now blocked via ACL). **`cloudscale_worker` local Docker socket** remains host-equivalent (`CLOUDSCALE_PUBLIC_EXECUTION=1` hard-blocked).
+1. **Upstash Redis TLS (`rediss://`) support & redaction:**
+   - [packages/redis.cjs](file:///d:/CloudScale-project/packages/redis.cjs), [packages/redis.d.cts](file:///d:/CloudScale-project/packages/redis.d.cts), [packages/observability.cjs](file:///d:/CloudScale-project/packages/observability.cjs), [apps/web/src/lib/copilot/redact.ts](file:///d:/CloudScale-project/apps/web/src/lib/copilot/redact.ts), [apps/worker/__tests__/redis.test.js](file:///d:/CloudScale-project/apps/worker/__tests__/redis.test.js).
+   - Supports `REDIS_URL` (`redis://` & `rediss://`) with `rejectUnauthorized: true`, SNI `servername` for DNS hostnames (omitted for IPv4/IPv6 literals), `+`-preserving URL credential decoding, backslash/whitespace/control-char/query/fragment rejection, legacy conflict checks, static non-leaking error messages, and `REDIS_URL` + decoded-password telemetry redaction. Preserves all legacy Docker env vars when `REDIS_URL` is unset or `""`.
+   - All 8 runtime consumers (`redis.ts`, `ratelimit.ts`, `dependency-health.ts`, `deployment-queue.ts`, `lifecycle-queue.ts`, `worker.js`, `lifecycle-worker.js`, `test-producer.js`) share `redisConnectionOptions()`.
+2. **Schema-aware Copilot vector retrieval & cleanup:**
+   - [apps/web/src/lib/copilot/retrieval.ts](file:///d:/CloudScale-project/apps/web/src/lib/copilot/retrieval.ts), [apps/web/src/lib/copilot/retrieval.test.ts](file:///d:/CloudScale-project/apps/web/src/lib/copilot/retrieval.test.ts), [apps/worker/worker.js](file:///d:/CloudScale-project/apps/worker/worker.js).
+   - Replaced hardcoded `public."CopilotEmbedding"` with `to_regclass('"CopilotEmbedding"')` (uses `search_path`).
+   - Replaced hardcoded `::public.vector` and unqualified `<=>` with catalog-resolved `pg_extension` schema (`"${schema}".vector` and `OPERATOR("${schema}".<=>)`) strictly validated against `/^[a-z_][a-z0-9_]{0,62}$/` (fails closed with `ProviderError("unavailable")`).
+3. **Notification trigger `search_path` hardening:**
+   - Added identical forward migration `20261231120000_pin_notification_trigger_search_path/migration.sql` to both `apps/web/prisma/migrations` and `apps/worker/prisma/migrations`.
+   - Fails loudly if `cloudscale_enqueue_deployment_notice()` (0-arg) is absent in `current_schema()`, and pins `SET search_path = pg_catalog, <schema>, pg_temp` so callers cannot break or shadow table or built-in lookups.
+   - Regression-verified in [scripts/Test-Phase8Database.cjs](file:///d:/CloudScale-project/scripts/Test-Phase8Database.cjs) with `SET search_path = pg_catalog` and a `pg_temp."NotificationDelivery"` shadow table (`shadowCount = 0`).
+4. **Health endpoint & TLS probe hardening:**
+   - [apps/web/src/app/api/health/route.ts](file:///d:/CloudScale-project/apps/web/src/app/api/health/route.ts): sanitized error logging (allowlisted `P\d{4}` code, `"initialization"`, or `"unknown"` only — zero raw error/URL/credential leaks).
+   - [apps/web/src/lib/dependency-health.ts](file:///d:/CloudScale-project/apps/web/src/lib/dependency-health.ts): moved `redisConnectionOptions()` inside `try/catch` (clean `503` on misconfig) and raised probe timeout from `1000 ms` to `2500 ms` when TLS is enabled.
+5. **Independent read-only review & doc reconciliation:**
+   - Independent review flagged `retrieval.test.ts` tagged-template assertion, unqualified `<=>`, `pg_temp` ordering + fail-loud check in the trigger migration, backslash rejection in `redis.cjs`, and `dependency-health.ts` config `try/catch`. **All 5 fixed and re-verified.**
+   - Reconciled `SEC-11` in [docs/FINAL_SECURITY_ACCEPTANCE.md](docs/FINAL_SECURITY_ACCEPTANCE.md).
 
 ---
 
-## Data Preservation & Artifacts
+## Authoritative Verification Matrix (`2026-12-31`)
 
-- **Live `cloudscale_postgres`:** `21` users, `11` projects, `2` deployments (August `CLONING` row reconciled to `FAILED` with history intact), `1` `ClerkIdentityState`, `16` `_prisma_migrations` rows (`15` finished, `1` rolled-back attempt).
-- **Checkpoints & backups (on `D:`):**
-  - `D:\CloudScale-workspace\checkpoints\cloudscale-definitive-3ed10f7-20261230-014551.zip`
-  - `D:\CloudScale-workspace\backups\cloudscale-definitive-20261230-014620.dump`
-  - `D:\CloudScale-workspace\backups\definitive-redis-20261230-104137.rdb`
-- **Evidence root:** `D:\CloudScale-workspace\test-artifacts\definitive-final-release` (prior pass retained under `final-release`).
-- **Preserved unrelated items:** `D null`, `M opencode.json`, `?? apps/web/AGENTS.md`, `?? apps/web/public/videos/cloudscale-auth.mp4.mp4` — untouched and unstaged.
+Evidence directory: `D:\CloudScale-workspace\test-artifacts\final-release\master-20261231\` (plus `phase8-audit-20261231\` and `final-integration-acceptance\`).
+
+| Requirement / Suite | Status | Evidence / Result |
+| --- | --- | --- |
+| `apps/web` Prisma validate | **VERIFIED PASSED** | `PRISMA_WEB_EXIT=0` (Prisma `6.19.3`, dummy URI) |
+| `apps/worker` Prisma validate | **VERIFIED PASSED** | `PRISMA_WORKER_EXIT=0` (byte-identical schema) |
+| `apps/web` TypeScript (`tsc --noEmit`) | **VERIFIED PASSED** | `tsc EXIT=0` (`TypeScript 5.9.3`) |
+| `apps/web` ESLint | **VERIFIED PASSED** | `lint EXIT=0` |
+| `apps/web` Vitest | **VERIFIED PASSED** | `36/36` files, **`223/223` tests** (`EXIT=0`) |
+| `apps/worker` Vitest | **VERIFIED PASSED** | `12/12` files, **`85/85` tests** (`EXIT=0`) |
+| `apps/web` production build (`next build --webpack`) | **VERIFIED PASSED** | `build-web EXIT=0` (`25/25` static pages) |
+| `npm audit` (high & `--omit=dev moderate`) | **VERIFIED PASSED** | `0 vulnerabilities` (not a guarantee of complete security) |
+| `Test-Phase8Database.cjs --real` | **VERIFIED PASSED** | `EXIT=0`: stock PG16 isolation, `web` & `worker` migrations + injected rollback, `search_path=pg_catalog, public, pg_temp`, `pg_temp` shadow count `0`, `pgvector 0.8.7` + real `all-minilm:22m`, `pg_dump`/`pg_restore`, cascades |
+| `vitest.evaluation.mts` (`phase8-audit-20261231`) | **VERIFIED PASSED** | `24/24` valid, **`24/24` all assertions passed** (`127.0.0.1:21434`, `qwen3:4b-instruct-2507-q4_K_M`, avg `3625 ms`, `87.15s`) |
+| `infra/scripts/check-compose.sh` | **VERIFIED PASSED** | `PASS` (`EXIT=0`; no worker socket in AWS `isolated` mode, `enable_icc: "false"`) |
+| Offline Terraform `1.13.5` (`hashicorp/aws v6.75.0`) | **VERIFIED PASSED** | `fmt -check`, `init -backend=false`, `validate`, **`8/8` tests** (`EXIT=0`) |
+| Live local Docker stack | **VERIFIED PASSED** | `cloudscale_{web,worker,redis,postgres}` healthy; `/api/health` `200`, `/api/ready` `200`, `/api/auth/providers-config` `200`, worker `/ready` `200`, CSP/XCTO/XFO verified, Redis `NOAUTH`/`WRONGPASS`/auth `--ping` `EXIT=0` |
+| Protected 3D files & 6 pre-existing items | **VERIFIED PASSED** | `0` diff on `InfrastructureScene.tsx`, `infrastructure-renderer.ts`, `living-timeline.ts`; all 6 pre-existing items untouched |
+| Supabase Preview (`cloudscale-preview-integration`) | **VERIFIED PASSED** (with 1 new pending migration) | `sltupmsjnrfiodpnmnlw` (`us-east-1`, `cs_preview`): `21` tables, `0` public tables, `14` applied migrations, `0` incomplete, `4` enums, trigger present, Preview `/api/health` `200` |
+| Upstash Preview Redis (`upstash-kv-rose-school`) | **BLOCKED — EXTERNAL AUTHORIZATION** | Connected to Preview (`bom1`, Free, 500k cmds/mo) as `CLOUDSCALE_PREVIEW_REDIS_REDIS_URL`; `REDIS_URL` not yet mapped in Vercel Preview |
+| Live Clerk webhook (`34SxkHjC8BWrB81DNqEj1GS3EkgL`) | **BLOCKED — EXTERNAL AUTHORIZATION** | `app.svix.com` cross-origin redacted; `0` deliveries in last hour; bypass rotated (`Clerk Preview header 2026-12-31`) |
+| Live GitHub App / Resend / External Alertmanager | **BLOCKED — EXTERNAL AUTHORIZATION** | Credentials absent on Preview/local (`Phase5Browser.log` & `Phase7.log` passed locally with fixtures on `7939dbc`) |
+| GitHub `main` branch protection & topics | **BLOCKED — EXTERNAL AUTHORIZATION** | `main` unprotected (`404`, `rulesets=[]`); repo `topics=[]`; verified checks: `application`, `monitoring`, `Vercel` |
+| Historical credential rotation (`ENV_ENCRYPTION_KEY`, etc.) | **BLOCKED — EXTERNAL AUTHORIZATION** | All 4 historical files absent from `HEAD`; rotation requires owner approval |
+| AWS Phase 6B & hostile multi-tenant execution | **DEFERRED — PRODUCTION ONLY** | Excluded; `CLOUDSCALE_PUBLIC_EXECUTION=0` |
+
+---
+
+## Migration Ownership Strategy
+
+- **Single shared PostgreSQL database** for `apps/web` and `apps/worker` (byte-identical `schema.prisma`, SHA-256 `FC07F35A71483DB46AE537AD5D078CB6EA06DD5902B8A7B4A4AB83A0104471B6`).
+- **Authoritative lineage for Supabase Preview & `compose.aws.yml`:** `apps/web/prisma/migrations` (already mounted in `infra/compose/compose.aws.yml`). **Never** run `apps/worker/prisma/migrations` against a database migrated with `apps/web/prisma/migrations` (or vice versa) because `20260815174236_add_deployment_url` (web) combines `20260815153338` + `20260815174001` (worker).
+- **Going forward:** Keep new forward migrations (such as `20261231120000_pin_notification_trigger_search_path`) identical in both directories only until legacy local worker-lineage DBs are retired or baselined.
+
+See [FINAL_REMAINING_TASKS.md](FINAL_REMAINING_TASKS.md) for the single consolidated owner action checklist.
