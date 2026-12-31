@@ -5,17 +5,59 @@ import { prisma } from "@/lib/prisma";
 import { metrics } from "@/lib/telemetry";
 import { redisConnectionOptions } from "../../../../packages/redis.cjs";
 
+const SAFE_ERROR_CODES = new Set([
+  "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH",
+  "EPIPE", "SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "CERT_HAS_EXPIRED",
+  "DEPTH_ZERO_SELF_SIGNED_CERT", "ERR_TLS_CERT_ALTNAME_INVALID", "28P01", "28000", "3D000", "42501",
+  "53300", "57P03",
+]);
+
+function classifyProbeFailure(error: unknown, stage: string): string {
+  if (!error || typeof error !== "object") return stage;
+  const code = "code" in error && typeof error.code === "string" ? error.code : "";
+  if (SAFE_ERROR_CODES.has(code)) return code;
+  const message = "message" in error && typeof error.message === "string" ? error.message : "";
+  if (/NOAUTH/i.test(message)) return "NOAUTH";
+  if (/WRONGPASS/i.test(message)) return "WRONGPASS";
+  if (/timeout|timed out/i.test(message)) return "timeout";
+  if (/query parameters or fragments/i.test(message)) return "redis_url_query";
+  if (/either REDIS_URL/i.test(message)) return "redis_env_conflict";
+  if (/protocol/i.test(message)) return "redis_url_protocol";
+  if (/valid redis/i.test(message)) return "redis_url_invalid";
+  if (/URL-encoded/i.test(message)) return "redis_url_encoding";
+  if (/single line/i.test(message)) return "redis_credential_newline";
+  if (/TCP port/i.test(message)) return "redis_port_invalid";
+  if (/database index/i.test(message)) return "redis_db_invalid";
+  if (/Configure a Redis password/i.test(message)) return "redis_auth_required";
+  if (/certificate|ssl|tls/i.test(message)) return "tls_error";
+  if (/stream isn't writeable/i.test(message)) return "stream_not_writeable";
+  if (/connection is closed/i.test(message)) return "connection_closed";
+  return stage;
+}
+
 async function pingDatabase() {
   const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) return false;
+  if (!connectionString) {
+    console.warn("[Ready] Probe failed", { dependency: "database", reason: "missing_config", elapsedMs: 0 });
+    return false;
+  }
+  const started = Date.now();
+  let stage = "connect";
   // A short-lived probe can reconnect after a restart without waiting for Prisma's pooled clients.
   const client = new Client({ connectionString, connectionTimeoutMillis: 1200, query_timeout: 1000 });
   client.on("error", () => {});
   try {
     await client.connect();
+    stage = "query";
     await client.query("SELECT 1");
     return true;
-  } catch {
+  } catch (error) {
+    console.warn("[Ready] Probe failed", {
+      dependency: "database",
+      stage,
+      reason: classifyProbeFailure(error, stage),
+      elapsedMs: Date.now() - started,
+    });
     return false;
   } finally {
     await client.end().catch(() => {});
@@ -23,10 +65,13 @@ async function pingDatabase() {
 }
 
 async function pingRedis() {
+  const started = Date.now();
+  let stage = "config";
   let client: Redis | undefined;
   try {
     const connection = redisConnectionOptions();
     const timeoutMs = connection.tls ? 2500 : 1000;
+    stage = "connect";
     client = new Redis({
       ...connection,
       connectTimeout: timeoutMs,
@@ -37,8 +82,23 @@ async function pingRedis() {
     });
     client.on("error", () => {});
     await client.connect();
-    return await client.ping() === "PONG";
-  } catch {
+    stage = "ping";
+    const pong = await client.ping();
+    if (pong === "PONG") return true;
+    console.warn("[Ready] Probe failed", {
+      dependency: "redis",
+      stage,
+      reason: "unexpected_reply",
+      elapsedMs: Date.now() - started,
+    });
+    return false;
+  } catch (error) {
+    console.warn("[Ready] Probe failed", {
+      dependency: "redis",
+      stage,
+      reason: classifyProbeFailure(error, stage),
+      elapsedMs: Date.now() - started,
+    });
     return false;
   } finally {
     client?.disconnect();
