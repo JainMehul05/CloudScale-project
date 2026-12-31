@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  pgConfigs: [] as Record<string, unknown>[],
   pgConnect: vi.fn(),
   pgQuery: vi.fn(),
   pgEnd: vi.fn(),
@@ -10,7 +11,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("pg", () => ({
-  Client: vi.fn(function () {
+  Client: vi.fn(function (config: Record<string, unknown>) {
+    mocks.pgConfigs.push(config);
     return {
       on: vi.fn(),
       connect: mocks.pgConnect,
@@ -39,6 +41,7 @@ describe("probeDependencies sanitized failure diagnostics", () => {
     vi.resetModules();
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+    mocks.pgConfigs.length = 0;
     mocks.pgEnd.mockResolvedValue(undefined);
   });
 
@@ -78,5 +81,49 @@ describe("probeDependencies sanitized failure diagnostics", () => {
     const { probeDependencies } = await import("../dependency-health");
     expect(await probeDependencies()).toEqual({ database: true, redis: true });
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("passes discrete pg fields with strict CA verification when DATABASE_SSL_CA is set", async () => {
+    const pem = "-----BEGIN CERTIFICATE-----\\nFIXTURE\\n-----END CERTIFICATE-----";
+    vi.stubEnv("DATABASE_URL", "postgresql://cs_preview.ref:secret%231@aws-0-us-east-1.pooler.supabase.com:5432/postgres?schema=cs_preview&sslmode=require");
+    vi.stubEnv("DATABASE_SSL_CA", pem);
+    vi.stubEnv("REDIS_URL", "rediss://default:pass@cache.example.invalid:6379");
+    mocks.pgConnect.mockResolvedValueOnce(undefined);
+    mocks.pgQuery.mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    mocks.redisConnect.mockResolvedValueOnce(undefined);
+    mocks.redisPing.mockResolvedValueOnce("PONG");
+
+    const { probeDependencies } = await import("../dependency-health");
+    expect(await probeDependencies()).toEqual({ database: true, redis: true });
+    expect(mocks.pgConfigs[0]).toEqual({
+      host: "aws-0-us-east-1.pooler.supabase.com",
+      port: 5432,
+      user: "cs_preview.ref",
+      password: "secret#1",
+      database: "postgres",
+      ssl: {
+        rejectUnauthorized: true,
+        ca: "-----BEGIN CERTIFICATE-----\nFIXTURE\n-----END CERTIFICATE-----",
+        servername: "aws-0-us-east-1.pooler.supabase.com",
+      },
+      connectionTimeoutMillis: 2500,
+      query_timeout: 1500,
+    });
+    expect(mocks.pgConfigs[0]).not.toHaveProperty("connectionString");
+  });
+
+  it("fails closed with database_ca_invalid for malformed or conflicting CA settings", async () => {
+    vi.stubEnv("DATABASE_URL", "postgresql://user:pass@db.example.invalid:5432/postgres");
+    vi.stubEnv("DATABASE_SSL_CA", "not-a-pem-secret");
+    vi.stubEnv("REDIS_URL", "rediss://default:pass@cache.example.invalid:6379");
+    mocks.redisConnect.mockResolvedValueOnce(undefined);
+    mocks.redisPing.mockResolvedValueOnce("PONG");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { probeDependencies } = await import("../dependency-health");
+    expect(await probeDependencies()).toEqual({ database: false, redis: true });
+    const logged = JSON.stringify(warn.mock.calls);
+    expect(logged).toContain("database_ca_invalid");
+    expect(logged).not.toContain("not-a-pem-secret");
   });
 });

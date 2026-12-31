@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { statfs } from "node:fs/promises";
+import { isIP } from "node:net";
 import Redis from "ioredis";
 import { Client } from "pg";
 import { prisma } from "@/lib/prisma";
@@ -12,6 +14,54 @@ const SAFE_ERROR_CODES = new Set([
   "53300", "57P03",
 ]);
 
+function readDatabaseCa(): string | undefined {
+  const inline = process.env.DATABASE_SSL_CA?.trim();
+  const file = process.env.DATABASE_SSL_CA_FILE?.trim();
+  if (inline && file) throw new Error("Configure either DATABASE_SSL_CA or DATABASE_SSL_CA_FILE, not both.");
+  const pem = file ? readFileSync(file, "utf8").trim() : inline?.replace(/\\n/g, "\n");
+  if (!pem) return undefined;
+  if (!pem.includes("-----BEGIN CERTIFICATE-----") || !pem.includes("-----END CERTIFICATE-----")) {
+    throw new Error("Invalid DATABASE_SSL_CA certificate.");
+  }
+  return pem;
+}
+
+function buildDatabaseClientConfig(connectionString: string): ConstructorParameters<typeof Client>[0] {
+  const ca = readDatabaseCa();
+  if (!ca) {
+    return { connectionString, connectionTimeoutMillis: 1200, query_timeout: 1000 };
+  }
+  // Pass discrete fields because pg-connection-string overwrites config.ssl when connectionString is set.
+  let parsed: URL;
+  try {
+    parsed = new URL(connectionString);
+  } catch {
+    throw new Error("Invalid DATABASE_URL format.");
+  }
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+    throw new Error("Invalid DATABASE_URL protocol.");
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, "");
+  if (!host) throw new Error("Invalid DATABASE_URL host.");
+  const port = parsed.port ? Number(parsed.port) : 5432;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid DATABASE_URL port.");
+  const database = parsed.pathname.length > 1 ? decodeURIComponent(parsed.pathname.slice(1)) : undefined;
+  return {
+    host,
+    port,
+    ...(parsed.username ? { user: decodeURIComponent(parsed.username) } : {}),
+    ...(parsed.password ? { password: decodeURIComponent(parsed.password) } : {}),
+    ...(database ? { database } : {}),
+    ssl: {
+      rejectUnauthorized: true,
+      ca,
+      ...(isIP(host) ? {} : { servername: host }),
+    },
+    connectionTimeoutMillis: 2500,
+    query_timeout: 1500,
+  };
+}
+
 function classifyProbeFailure(error: unknown, stage: string): string {
   if (!error || typeof error !== "object") return stage;
   const code = "code" in error && typeof error.code === "string" ? error.code : "";
@@ -20,6 +70,8 @@ function classifyProbeFailure(error: unknown, stage: string): string {
   if (/NOAUTH/i.test(message)) return "NOAUTH";
   if (/WRONGPASS/i.test(message)) return "WRONGPASS";
   if (/timeout|timed out/i.test(message)) return "timeout";
+  if (/DATABASE_SSL_CA/i.test(message)) return "database_ca_invalid";
+  if (/Invalid DATABASE_URL/i.test(message)) return "database_url_invalid";
   if (/query parameters or fragments/i.test(message)) return "redis_url_query";
   if (/either REDIS_URL/i.test(message)) return "redis_env_conflict";
   if (/protocol/i.test(message)) return "redis_url_protocol";
@@ -42,11 +94,14 @@ async function pingDatabase() {
     return false;
   }
   const started = Date.now();
-  let stage = "connect";
-  // A short-lived probe can reconnect after a restart without waiting for Prisma's pooled clients.
-  const client = new Client({ connectionString, connectionTimeoutMillis: 1200, query_timeout: 1000 });
-  client.on("error", () => {});
+  let stage = "config";
+  let client: Client | undefined;
   try {
+    // A short-lived probe can reconnect after a restart without waiting for Prisma's pooled clients.
+    const config = buildDatabaseClientConfig(connectionString);
+    stage = "connect";
+    client = new Client(config);
+    client.on("error", () => {});
     await client.connect();
     stage = "query";
     await client.query("SELECT 1");
@@ -60,7 +115,7 @@ async function pingDatabase() {
     });
     return false;
   } finally {
-    await client.end().catch(() => {});
+    await client?.end().catch(() => {});
   }
 }
 
