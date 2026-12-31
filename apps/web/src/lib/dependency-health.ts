@@ -18,7 +18,16 @@ function readDatabaseCa(): string | undefined {
   const inline = process.env.DATABASE_SSL_CA?.trim();
   const file = process.env.DATABASE_SSL_CA_FILE?.trim();
   if (inline && file) throw new Error("Configure either DATABASE_SSL_CA or DATABASE_SSL_CA_FILE, not both.");
-  const pem = file ? readFileSync(file, "utf8").trim() : inline?.replace(/\\n/g, "\n");
+  let pem: string | undefined;
+  if (file) {
+    try {
+      pem = readFileSync(file, "utf8").trim();
+    } catch {
+      throw new Error("Invalid DATABASE_SSL_CA_FILE certificate file.");
+    }
+  } else {
+    pem = inline?.replace(/\\n/g, "\n");
+  }
   if (!pem) return undefined;
   if (!pem.includes("-----BEGIN CERTIFICATE-----") || !pem.includes("-----END CERTIFICATE-----")) {
     throw new Error("Invalid DATABASE_SSL_CA certificate.");

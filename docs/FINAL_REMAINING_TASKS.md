@@ -4,11 +4,10 @@ See [FINAL_RELEASE_ACCEPTANCE_REPORT.md](FINAL_RELEASE_ACCEPTANCE_REPORT.md) for
 
 ## Consolidated Owner Checklist (Preview & Governance)
 
-1. **Map `REDIS_URL` in Vercel Preview** (*blocks live Upstash `/api/ready` `200` and BullMQ Preview testing*)
-   - **Why manual:** Reading/copying the encrypted Upstash secret value inside Vercel requires owner action.
-   - **Where:** Vercel → `the-achievers4/cloud-scale-project-web` → **Settings → Environment Variables**.
-   - **Action:** Create `REDIS_URL` scoped to **Preview** (`preview/clerk-integration`) using the value of `CLOUDSCALE_PREVIEW_REDIS_REDIS_URL` (leave `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, and `REDIS_PASSWORD_FILE` unset in Preview). Redeploy Preview after pushing this branch.
-   - **Verify:** `GET /api/ready` returns `HTTP 200` `{"status":"ready"}`, then run bounded disposable `PING`/`SET`/`GET`/Lua/BullMQ checks and delete only test keys.
+1. **Completed — `REDIS_URL` & `DATABASE_SSL_CA` live on Vercel Preview (`DPsV86qTgtREVoTprUQDhxZwPbfu` @ `e342555`)**
+   - `GET /api/health` → `200`, `GET /api/ready` → `200 {"status":"ready"}`, `GET /api/auth/providers-config` → `200`, `GET /auth/clerk/sign-in` → `200`, `0` runtime errors/warnings, `Production` (`main`) untouched at `8JDJq2ZQLX91RDSqn4VEeMq9Bq75`.
+   - **Completed:** Supabase `sltupmsjnrfiodpnmnlw` **Enforce SSL on incoming connections** enabled (`database: true`, plaintext `5432`/`6543` rejected with `ESSLREQUIRED`), and GitHub `main` branch protection (`application`, `monitoring`, `Vercel`) + `15` repo topics configured (`HTTP 200`).
+   - **Owner script ready (hidden input):** Run `D:\CloudScale-workspace\test-artifacts\final-release\master-20261231\Run-UpstashProbe.ps1` locally with Upstash `REDIS_URL` to verify live Lua rate-limiting & BullMQ complete/retry/cancel/cleanup (verified against local Redis: all `PASS`).
 
 2. **Apply the 1 new forward migration to Supabase Preview (`cs_preview`)** (*blocks trigger `search_path` hardening on Preview*)
    - **Why manual:** Direct/Session-pooler `cs_preview` credentials are not stored locally.
@@ -22,11 +21,8 @@ See [FINAL_RELEASE_ACCEPTANCE_REPORT.md](FINAL_RELEASE_ACCEPTANCE_REPORT.md) for
    - **Action:** Confirm endpoint URL is `https://cloud-scale-project-web-git-preview-clerk-16ff01-the-achievers4.vercel.app/api/webhooks/clerk` with custom header `x-vercel-protection-bypass` set to `Clerk Preview header 2026-12-31`, subscribed to `user.created`, `user.updated`, `user.deleted`. Send/trigger invalid signature (`400`), create (`200`), duplicate `svix-id` (`200`), update (`200`), stale update (`200`), and disposable delete (`200` + tombstone).
    - **Verify:** Inspect Vercel Runtime Logs + read-only `cs_preview."ClerkWebhookDelivery"` / `"ClerkIdentityState"` counts. Also complete interactive GitHub OAuth consent and mailbox password-recovery check if enabled.
 
-4. **Enable GitHub `main` branch protection & topics** (*repository governance*)
-   - **Why manual:** Governance changes require owner approval.
-   - **Where:** GitHub → `JainMehul05/CloudScale-project` → **Settings → Branches** (or **Rulesets**) and repo **About**.
-   - **Action:** Protect `main` requiring PRs, up-to-date branch, blocked force-pushes/deletions, and exact checks: `application`, `monitoring`, `Vercel` (do **not** require path-filtered `validate`). Add relevant repo topics.
-   - **Verify:** GitHub API returns protection enabled with those exact 3 checks.
+4. **Completed — GitHub `main` branch protection & topics (`HTTP 200`)**
+   - `strict: true`, required checks `application`, `monitoring`, `Vercel` (no path-filtered `validate`), conversation resolution required, force-pushes & deletions blocked, `15` topics applied.
 
 5. **Rotate historically exposed keys** (*required before public/real deployment*)
    - **Why manual:** Credential rotation requires coordinated owner approval across active environments.

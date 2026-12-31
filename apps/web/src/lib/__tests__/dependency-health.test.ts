@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -125,5 +128,64 @@ describe("probeDependencies sanitized failure diagnostics", () => {
     const logged = JSON.stringify(warn.mock.calls);
     expect(logged).toContain("database_ca_invalid");
     expect(logged).not.toContain("not-a-pem-secret");
+  });
+
+  it("rejects conflicting DATABASE_SSL_CA and DATABASE_SSL_CA_FILE and unreadable CA files", async () => {
+    vi.stubEnv("DATABASE_URL", "postgresql://user:pass@db.example.invalid:5432/postgres");
+    vi.stubEnv("DATABASE_SSL_CA", "-----BEGIN CERTIFICATE-----\nFIXTURE\n-----END CERTIFICATE-----");
+    vi.stubEnv("DATABASE_SSL_CA_FILE", "missing-ca-secret-path.crt");
+    vi.stubEnv("REDIS_URL", "rediss://default:pass@cache.example.invalid:6379");
+    mocks.redisConnect.mockResolvedValueOnce(undefined);
+    mocks.redisPing.mockResolvedValueOnce("PONG");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { probeDependencies } = await import("../dependency-health");
+    expect(await probeDependencies()).toEqual({ database: false, redis: true });
+    let logged = JSON.stringify(warn.mock.calls);
+    expect(logged).toContain("database_ca_invalid");
+    expect(logged).not.toContain("missing-ca-secret-path.crt");
+
+    vi.resetModules();
+    warn.mockClear();
+    vi.stubEnv("DATABASE_SSL_CA", "");
+    vi.stubEnv("DATABASE_SSL_CA_FILE", "missing-ca-secret-path.crt");
+    mocks.redisConnect.mockResolvedValueOnce(undefined);
+    mocks.redisPing.mockResolvedValueOnce("PONG");
+    const mod2 = await import("../dependency-health");
+    expect(await mod2.probeDependencies()).toEqual({ database: false, redis: true });
+    logged = JSON.stringify(warn.mock.calls);
+    expect(logged).toContain("database_ca_invalid");
+    expect(logged).not.toContain("missing-ca-secret-path.crt");
+  });
+
+  it("loads CA from DATABASE_SSL_CA_FILE and surfaces hostname mismatch without leaking details", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cs-ca-test-"));
+    const caPath = join(dir, "ca.crt");
+    const pem = "-----BEGIN CERTIFICATE-----\nFILE-FIXTURE\n-----END CERTIFICATE-----";
+    writeFileSync(caPath, pem);
+    try {
+      vi.stubEnv("DATABASE_URL", "postgresql://user:secret@db.example.invalid:5432/postgres");
+      vi.stubEnv("DATABASE_SSL_CA_FILE", caPath);
+      vi.stubEnv("REDIS_URL", "rediss://default:pass@cache.example.invalid:6379");
+      mocks.pgConnect.mockRejectedValueOnce(
+        Object.assign(new Error("Hostname/IP mismatch secret"), { code: "ERR_TLS_CERT_ALTNAME_INVALID" })
+      );
+      mocks.redisConnect.mockResolvedValueOnce(undefined);
+      mocks.redisPing.mockResolvedValueOnce("PONG");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const { probeDependencies } = await import("../dependency-health");
+      expect(await probeDependencies()).toEqual({ database: false, redis: true });
+      expect(mocks.pgConfigs[0]).toMatchObject({
+        host: "db.example.invalid",
+        ssl: { rejectUnauthorized: true, ca: pem, servername: "db.example.invalid" },
+      });
+      const logged = JSON.stringify(warn.mock.calls);
+      expect(logged).toContain("ERR_TLS_CERT_ALTNAME_INVALID");
+      expect(logged).not.toContain("secret");
+      expect(logged).not.toContain(caPath);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
