@@ -14,7 +14,7 @@ const traceparent = /^00-[a-f0-9]{32}-[a-f0-9]{16}-0[01]$/;
 const buckets = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600];
 
 const protectedEnvironmentNames = [
-  'DATABASE_URL', 'REDIS_PASSWORD', 'CLOUDSCALE_DB_PASSWORD', 'CLOUDSCALE_ACTION_SIGNING_SECRET', 'NEXTAUTH_SECRET', 'AUTH_SECRET', 'AUTH_OTP_SECRET',
+  'DATABASE_URL', 'REDIS_URL', 'REDIS_PASSWORD', 'CLOUDSCALE_DB_PASSWORD', 'CLOUDSCALE_ACTION_SIGNING_SECRET', 'NEXTAUTH_SECRET', 'AUTH_SECRET', 'AUTH_OTP_SECRET',
   'CLERK_SECRET_KEY', 'CLERK_WEBHOOK_SIGNING_SECRET',
   'ENV_ENCRYPTION_KEY', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_WEBHOOK_SECRET',
   'GITHUB_OAUTH_CLIENT_SECRET', 'AUTH_GITHUB_SECRET', 'GOOGLE_CLIENT_SECRET', 'AUTH_GOOGLE_SECRET',
@@ -46,7 +46,7 @@ function redactText(input, values = []) {
     .replace(/\b(?:github_pat_[\w]+|gh[pousr]_[\w]+|sk_(?:test|live)_[\w-]+|whsec_[\w+/=-]+|re_[A-Za-z0-9_]{16,}|xox[baprs]-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+|(?:AKIA|ASIA)[0-9A-Z]{16})\b/g, '[redacted token]')
     .replace(/\b(?:authorization|set-cookie|cookie)\s*:\s*[^\r\n]+/gi, '[redacted header]')
     .replace(/\b(?:bearer|basic)\s+[\w~+/=.-]+/gi, '[redacted authorization]')
-    .replace(/((?:["']?[\w.-]*(?:password|secret|token|api[_-]?key|private[_-]?key|credential|database[_-]?url)[\w.-]*["']?)\s*[=:]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi, '$1[redacted]')
+    .replace(/((?:["']?[\w.-]*(?:password|secret|token|api[_-]?key|private[_-]?key|credential|database[_-]?url|redis[_-]?url)[\w.-]*["']?)\s*[=:]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi, '$1[redacted]')
     .slice(0, 8192);
 }
 
