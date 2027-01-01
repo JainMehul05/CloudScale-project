@@ -25,22 +25,106 @@ async function until(action, timeout = 120_000) {
   throw new Error('Timed out waiting for fixture state.');
 }
 
-async function main() {
-  const url = new URL(process.env.DATABASE_URL);
+const APPROVED_PREVIEW_PROJECT_REF = 'sltupmsjnrfiodpnmnlw';
+const FORBIDDEN_ROLES = new Set([
+  'postgres', 'cs_preview', 'public', 'anon', 'authenticated', 'service_role',
+  'authenticator', 'supabase_admin', 'supabase_auth_admin', 'supabase_storage_admin',
+]);
+
+function validateHostedTarget(env = process.env) {
+  let url;
+  try { url = new URL(env.DATABASE_URL); } catch { throw new Error('DATABASE_URL must be a valid PostgreSQL URI.'); }
   const schema = url.searchParams.get('schema');
-  if (!['postgres:', 'postgresql:'].includes(url.protocol) ||
-      url.searchParams.getAll('schema').length !== 1 ||
-      !/^cs_probe_[a-f0-9]{8}$/.test(schema || '') || !url.hostname.endsWith('.pooler.supabase.com') ||
-      decodeURIComponent(url.username) !== `${schema}.sltupmsjnrfiodpnmnlw` || url.port !== '5432') {
-    throw new Error('This test requires the dedicated disposable schema on the designated Preview project.');
+  const username = decodeURIComponent(url.username || '');
+  const host = (url.hostname || '').toLowerCase();
+  if (!['postgres:', 'postgresql:'].includes(url.protocol)) {
+    throw new Error('DATABASE_URL must use postgres:// or postgresql://.');
   }
+  if (url.searchParams.getAll('schema').length !== 1 || !schema || FORBIDDEN_ROLES.has(schema.toLowerCase())) {
+    throw new Error('Target schema must be a single explicit disposable cs_probe_<8-hex> schema.');
+  }
+  if (!/^cs_probe_[a-f0-9]{8}$/.test(schema)) {
+    throw new Error('Target schema must match ^cs_probe_[a-f0-9]{8}$.');
+  }
+  if (env.CLOUDSCALE_ALLOW_PRODUCTION_DB === '1' || /(^|[.-])(prod|production)([.-]|$)/i.test(host)) {
+    throw new Error('Production database targets are forbidden for this acceptance runner.');
+  }
+  if (env.CLOUDSCALE_CONFIRMED_PREVIEW_PROJECT !== APPROVED_PREVIEW_PROJECT_REF) {
+    throw new Error(`Set CLOUDSCALE_CONFIRMED_PREVIEW_PROJECT=${APPROVED_PREVIEW_PROJECT_REF} after verifying the target is the isolated Preview project.`);
+  }
+  if (!host.endsWith('.pooler.supabase.com') || url.port !== '5432' || username !== `${schema}.${APPROVED_PREVIEW_PROJECT_REF}`) {
+    throw new Error('This test requires the dedicated disposable schema on the designated Preview project session pooler (port 5432).');
+  }
+  const ca = databaseCa(env);
+  const redis = redisConnectionOptions(env);
+  if (!ca || !redis.tls || !redis.password || redis.username === 'default_ro' || !redis.host.endsWith('.upstash.io')) {
+    throw new Error('Strict Preview TLS and Upstash read-write credentials are required.');
+  }
+  return { url, schema, ca, redis };
+}
+
+function buildDisposableAlterRoleSql(schema, validUntilDate = new Date(Date.now() + 30 * 60_000), passwordLiteral) {
+  if (!/^cs_probe_[a-f0-9]{8}$/.test(schema || '') || FORBIDDEN_ROLES.has(String(schema || '').toLowerCase())) {
+    throw new Error('Refusing to generate ALTER ROLE SQL for a non-disposable role.');
+  }
+  if (!(validUntilDate instanceof Date) || Number.isNaN(validUntilDate.getTime())) {
+    throw new Error('validUntilDate must be a valid Date.');
+  }
+  if (typeof passwordLiteral !== 'string' || !/^[a-f0-9]{48}$/.test(passwordLiteral)) {
+    throw new Error('Disposable role password must be a 48-character lowercase hex CSPRNG value.');
+  }
+  // PostgreSQL VALID UNTIL requires a constant string literal, not a volatile expression like now() + interval.
+  const isoUtc = validUntilDate.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return `ALTER ROLE ${schema} WITH LOGIN PASSWORD '${passwordLiteral}' VALID UNTIL '${isoUtc}';`;
+}
+
+async function assertRoleIsolation(prisma, schema) {
+  const [identity] = await prisma.$queryRaw`SELECT current_schema() AS schema, current_user AS role`;
+  assert.equal(identity.schema, schema, 'Connected schema does not match disposable schema');
+  assert.equal(identity.role, schema, 'Connected role does not match disposable role');
+  const [flags] = await prisma.$queryRaw`
+    SELECT rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolbypassrls
+    FROM pg_roles WHERE rolname = current_user
+  `;
+  assert.ok(flags, 'Connected role record missing');
+  assert.equal(flags.rolsuper, false, 'Disposable role must not be superuser');
+  assert.equal(flags.rolinherit, false, 'Disposable role must not inherit privileges');
+  assert.equal(flags.rolcreaterole, false, 'Disposable role must not create roles');
+  assert.equal(flags.rolcreatedb, false, 'Disposable role must not create databases');
+  assert.equal(flags.rolbypassrls, false, 'Disposable role must not bypass RLS');
+  assert.equal(flags.rolcanlogin, true, 'Disposable role must allow login');
+  const [memberships] = await prisma.$queryRaw`
+    SELECT count(*)::int AS count
+    FROM pg_auth_members m
+    JOIN pg_roles u ON u.oid = m.member
+    WHERE u.rolname = current_user
+  `;
+  assert.equal(memberships.count, 0, 'Disposable role must have zero role memberships');
+  const [csPreview] = await prisma.$queryRaw`
+    SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname = 'cs_preview') AS present
+  `;
+  if (csPreview.present) {
+    const [priv] = await prisma.$queryRaw`
+      SELECT has_schema_privilege(current_user, 'cs_preview', 'USAGE') AS can_usage,
+             has_schema_privilege(current_user, 'cs_preview', 'CREATE') AS can_create
+    `;
+    assert.equal(priv.can_usage, false, 'Disposable role must not access cs_preview');
+    assert.equal(priv.can_create, false, 'Disposable role must not create in cs_preview');
+  }
+  const [pubPriv] = await prisma.$queryRaw`
+    SELECT has_schema_privilege(current_user, 'public', 'CREATE') AS can_create
+  `;
+  assert.equal(pubPriv.can_create, false, 'Disposable role must not create in public');
+  const [tables] = await prisma.$queryRaw`SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()`;
+  assert.equal(tables.count, 0, 'Fixture schema must start empty');
+}
+
+async function main() {
+  const { schema, ca, redis } = validateHostedTarget(process.env);
   const suffix = schema.slice('cs_probe_'.length);
   const run = `cs-test-${suffix}`;
   const image = `${run}-worker`;
   const network = `${run}-workloads`;
-  const ca = databaseCa();
-  const redis = redisConnectionOptions();
-  if (!ca || !redis.tls || !redis.password || redis.username === 'default_ro' || !redis.host.endsWith('.upstash.io')) throw new Error('Strict Preview TLS and write credentials are required.');
   const env = { ...process.env, CLOUDSCALE_TEST_RUN: run, CLOUDSCALE_QUEUE_PREFIX: run, CLOUDSCALE_PUBLIC_EXECUTION: '0' };
   fixtureConfiguration(env);
   const dir = mkdtempSync(join(tmpdir(), 'cloudscale-hosted-worker-'));
@@ -57,11 +141,7 @@ async function main() {
   let queueOwned = false;
   const fixtureIds = [];
   try {
-    const [identity] = await prisma.$queryRaw`SELECT current_schema() AS schema, current_user AS role`;
-    assert.equal(identity.schema, schema);
-    assert.equal(identity.role, schema);
-    const [tables] = await prisma.$queryRaw`SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema = current_schema()`;
-    assert.equal(tables.count, 0, 'Fixture schema must start empty');
+    await assertRoleIsolation(prisma, schema);
     invoke(process.execPath, [join(root, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy', '--schema', 'apps/web/prisma/schema.prisma'], { ...env, DATABASE_URL: options.datasourceUrl });
     const [migrations] = await prisma.$queryRaw`SELECT count(*)::int AS count FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`;
     assert.equal(migrations.count, 15);
@@ -170,4 +250,14 @@ async function main() {
   }
 }
 
-main().catch(error => { console.error('Preview worker fixture failed:', error.code || error.name); process.exitCode = 1; });
+if (require.main === module) {
+  main().catch(error => { console.error('Preview worker fixture failed:', error.code || error.name); process.exitCode = 1; });
+}
+
+module.exports = {
+  APPROVED_PREVIEW_PROJECT_REF,
+  FORBIDDEN_ROLES,
+  validateHostedTarget,
+  buildDisposableAlterRoleSql,
+  assertRoleIsolation,
+};
