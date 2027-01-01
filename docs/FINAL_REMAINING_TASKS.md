@@ -4,13 +4,11 @@ See [FINAL_RELEASE_ACCEPTANCE_REPORT.md](FINAL_RELEASE_ACCEPTANCE_REPORT.md) for
 
 ## Consolidated Owner Checklist (Preview & Governance)
 
-1. **FIX NEEDED — Preview `REDIS_URL` currently uses read-only `default_ro` user (`upstash-kv-rose-school`)**
-   - **Completed:** Upstash secret rotation finished at **`2027-01-01 10:39:01 AM`**, Data Browser verified **`0 keys`**, and prior isolated TLS/Lua/BullMQ probe passed (`2026-12-31`).
-   - **Confirmed live issue (`11:49:03.52Z` Runtime Logs):** `GET /api/ready` returned `200`, **but** logged `NOPERM User default_ro has no permissions to run the 'info' command`. Per Upstash's docs, `default_ro` is the **read-only** token user — rate limiting (`INCR`/`EVAL`) and BullMQ writes (`deployment-queue`, `lifecycle-queue`) will fail on Preview until `REDIS_URL` uses the **read-write `default`** URI (`rediss://default:...`).
-   - **Single next action:** In Upstash (`upstash-kv-rose-school` → **Connect → TCP**), copy the **standard read-write** `rediss://default:...` URI (with **Read-Only Token** toggled **OFF**), update **`REDIS_URL`** on Vercel (**`cloud-scale-project-web` → Settings → Environment Variables → `Preview` → branch `preview/clerk-integration`**), redeploy Preview, and delete the old exposed screenshot if still saved.
-   - **Note (scope distinction):** Full CloudScale application worker acceptance (`deployment-queue`, `lifecycle-queue`, `recoveryQueue`, real Docker builds, or Preview queue isolation via `CLOUDSCALE_QUEUE_PREFIX`) against hosted Preview has **not** yet been executed.
-   - **Completed:** Supabase `sltupmsjnrfiodpnmnlw` **Enforce SSL on incoming connections** enabled (`database: true`, plaintext `5432`/`6543` rejected with `ESSLREQUIRED`), and GitHub `main` branch protection (`application`, `monitoring`, `Vercel`) + `15` repo topics configured (`HTTP 200`).
-
+1. **Completed — Preview Redis credential and readiness**
+   - The existing Upstash read-write TCP URI was saved in branch-specific Vercel `REDIS_URL`; protected deployment `dbe3701` is Ready and both health and readiness report success.
+   - Fresh bounded TLS/PING (344 ms including connect), Lua, BullMQ completion/retry/cancel, and cleanup passed. Readiness now rejects a PING-only read-only credential.
+   - Full application worker acceptance against hosted Preview remains open. Use a dedicated test workload, unique queue prefix, and the existing trusted local worker only after checking the isolated Preview environment. No public execution.
+   - Existing evidence shows Supabase SSL enforcement and GitHub main branch protection enabled. Keep historical screenshot removal and credential rotation on the owner checklist.
 2. **Completed — All `15` canonical web migrations applied to Supabase Preview (`cs_preview`)**
    - Verified read-only on `sltupmsjnrfiodpnmnlw` (`2027-01-01`): `applied_migrations = 15`, `incomplete_migrations = 0`, `cs_tables = 21`, `pub_tables = 0`, `User = 1`, `Project = 0`, `Deployment = 0`, `EnvironmentVariable = 0`, `ClerkIdentityState = 4`, `ClerkWebhookDelivery = 5`, `fn_owner = cs_preview`, `fn_proconfig = {"search_path=pg_catalog, cs_preview, pg_temp"}`, `has_cs_migrator = 0`, `memberships = 0`, `active_sessions = 0`. Live Preview `/api/health` & `/api/ready` both return `200`.
 
@@ -22,7 +20,7 @@ See [FINAL_RELEASE_ACCEPTANCE_REPORT.md](FINAL_RELEASE_ACCEPTANCE_REPORT.md) for
    - `strict: true`, required checks `application`, `monitoring`, `Vercel` (no path-filtered `validate`), conversation resolution required, force-pushes & deletions blocked, `15` topics applied.
 
 5. **Rotate historical credentials** (*required before real/public deployment*)
-   - **Completed (`2027-01-01 10:39:01 AM`):** `upstash-kv-rose-school` secret rotated (still confirm the old screenshot is deleted and replace `default_ro` in Vercel Preview `REDIS_URL` per item 1).
+   - **Completed (`2027-01-01 10:39:01 AM`):** `upstash-kv-rose-school` secret rotated (still confirm the old screenshot is deleted and the branch-specific read-write `REDIS_URL` correction is complete).
    - **Tooling ready (`2027-01-01`):** Use [scripts/rotate-env-encryption-key.cjs](../scripts/rotate-env-encryption-key.cjs) (dry-run default, `--apply --rollback-file`, `--rollback`; verified live against disposable PostgreSQL 16) when rotating `ENV_ENCRYPTION_KEY`.
    - **Historical Git exposure:** Rotate `ENV_ENCRYPTION_KEY`, `NEXTAUTH_SECRET` (if legacy rollback could ever be used), and any real service credential if `test_env.json` ever contained one. Decide separately whether to rewrite Git history (`git filter-repo`). All 4 historical files remain absent from `HEAD`.
 

@@ -7,6 +7,8 @@
 
 ---
 
+> Latest continuation (2027-01-01): the read-only Redis credential blocker below was resolved on `dbe3701`. The new write-aware readiness probe, live bounded Redis/BullMQ checks, fresh migration verification, and 332 passing tests are recorded in the final section. Remaining live integrations and production prerequisites are still open.
+
 ## Separate Final Verdicts
 
 | Acceptance Area | Verdict | Rationale |
@@ -92,3 +94,13 @@ Evidence directory: `D:\CloudScale-workspace\test-artifacts\final-release\master
 - **Going forward:** Keep new forward migrations (such as `20261231120000_pin_notification_trigger_search_path`) identical in both directories only until legacy local worker-lineage DBs are retired or baselined.
 
 See [FINAL_REMAINING_TASKS.md](FINAL_REMAINING_TASKS.md) for the single consolidated owner action checklist.
+
+## 2027-01-01 — autonomous mission continuation
+
+- Branch `preview/clerk-integration` synchronized with remote at `a0207af` on intake; local `main` remained `fbeaf59` and all six existing workspace changes preserved. Source fix published as `dbe3701` on Preview only.
+- Vercel confirmed the branch-specific `REDIS_URL` secret update from the existing Upstash read-write TCP credential. A protected Preview redeploy was submitted. No new database or production deployment was created.
+- Readiness now verifies Redis write/Lua capability with an atomic uniquely named, expiring probe key. PING alone previously admitted the read-only account. A regression verifies that NOPERM returns dependency failure with sanitized diagnostics.
+- Fresh `npm test`: 231 web + 101 worker = 332 passed, 49 files. `npm exec --workspace=web -- tsc --noEmit` and `npm run lint --workspace=web` exit 0. Evidence in `D:/CloudScale-workspace/test-artifacts/final-integration-acceptance/mission-final-*.log`.
+- Fresh live bounded Upstash smoke probe exit 0 after secure clipboard transfer and clearing: strict TLS, authenticated PING (344 ms including connect), five direct operations, Lua rate limiting, BullMQ completion/retry/cancel and isolated cleanup. `mission-upstash.log`.
+- Fresh read-only SQL on project `sltupmsjnrfiodpnmnlw`: 15 applied, 0 incomplete migrations, 21 cs_preview tables, 0 public tables, trigger search_path `pg_catalog, cs_preview, pg_temp`. Canonical migration already applied; no repeat migration needed.
+- Protected Preview `cloud-scale-project-klva6z1n5-the-achievers4.vercel.app` at `dbe3701` reached Ready (build 1m36s). On 2027-01-01 13:17:32Z, `/api/health` returned healthy with database and web ok, `/api/ready` returned ready; the handlers map these states to HTTP 200. GitHub Actions CloudScale application completed successfully for `dbe3701`. Runtime log follow-up timed out. The full real application-worker path, actual Clerk lifecycle and OAuth coverage, GitHub App, approved email/alert delivery, historical credential remediation and production isolation remain pending.
