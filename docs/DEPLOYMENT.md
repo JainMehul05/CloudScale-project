@@ -45,3 +45,9 @@ CloudScale includes an offline-verified Terraform design for a trusted single-no
 
 - **Status:** Phase 6A is offline-verified (`terraform validate` + `8/8` tests + `check-compose.sh` + local Compose rehearsal). Phase 6B (actual AWS provisioning) has **not** been executed and requires explicit operator authorization before creating billable resources.
 - Full runbooks: [phase6a-aws.md](phase6a-aws.md), [phase6b-aws-deployment.md](phase6b-aws-deployment.md), and [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
+
+## Current release prerequisites
+
+- For real Copilot action approvals, configure a dedicated random CLOUDSCALE_ACTION_SIGNING_SECRET of at least 32 characters, even when Clerk is active. A public example NEXTAUTH_SECRET is unsuitable. The current local guard rejects weak or template signing secrets; configure a strong secret privately before deploying it. The published Preview revision remains unchanged until authorized.
+- Hosted Prisma CLI migrations require an explicit strict CA path in the connection URL (sslmode=require, sslaccept=strict, sslcert pointing to the verified provider CA). Runtime clients and readiness use the shared CA configuration. Never target the personal or production schema with fixture migrations.
+- Record the exact deployment commit, health/readiness and successful application, monitoring and Vercel checks. Verify zero disposable roles/schemas/sessions, Redis keys and Docker test resources. On the latest approved cleanup all were verified zero and the original Preview schema retained 21 tables and 15 applied migrations.

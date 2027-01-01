@@ -2,6 +2,7 @@ import { observeRoute, redactText } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
+import { limitUserMutation } from "@/lib/ratelimit";
 import { createRedisSubscriber } from "@/lib/redis";
 
 export const runtime = "nodejs";
@@ -29,6 +30,14 @@ async function handleGET(
     }
 
     const userId = session.user.id;
+    const isHistory = request.nextUrl.searchParams.get("view") === "history";
+    const limited = await limitUserMutation(
+      userId,
+      isHistory ? "logs-history" : "logs-stream",
+      isHistory ? 60 : 30,
+    );
+    if (limited) return limited;
+
     const { id: deploymentId } = await params;
 
     const deployment = await prisma.deployment.findUnique({

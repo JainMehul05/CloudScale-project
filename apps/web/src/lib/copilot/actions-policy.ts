@@ -27,11 +27,12 @@ type BoundProposal = {
 
 export function confirmationToken(p: BoundProposal): string {
   const dedicated = process.env.CLOUDSCALE_ACTION_SIGNING_SECRET;
-  if (dedicated && dedicated.length < 32) {
+  const key = dedicated || process.env.NEXTAUTH_SECRET;
+  // The legacy fallback still requires a real signing secret. The documented
+  // example and common placeholders are public, even when they are long.
+  if (!key || key.trim().length < 32 || /^(?:your[-_ ]|change[-_ ]?(?:me|this)|replace[-_ ]?(?:me|this)|example[-_ ]|placeholder)/i.test(key.trim())) {
     throw new ActionError(503, "Action approvals are unavailable.");
   }
-  const key = dedicated || process.env.NEXTAUTH_SECRET;
-  if (!key) throw new ActionError(503, "Action approvals are unavailable.");
   return createHmac("sha256", key).update(JSON.stringify([
     "cloudscale/copilot/action/v1", p.id, p.userId, p.projectId, p.deploymentId,
     p.sourceDeploymentId, p.action, p.revision, p.fingerprint, p.expiresAt.getTime(),

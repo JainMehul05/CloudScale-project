@@ -11,10 +11,20 @@ const deriveV1Key = async (password: string): Promise<Buffer> => {
 let cachedV1Key: Buffer | null = null;
 let cachedV1Password: string | null = null;
 
+const TEMPLATE_KEY_PATTERN =
+  /^(?:your[-_ ]|change[-_ ]?(?:me|this)|replace[-_ ]?(?:me|this)|example[-_ ]|placeholder|generate[-_ ]|default[-_ ]|insecure[-_ ])|change[-_ ]?in[-_ ]?production$/i;
+
 const getPassword = (): string => {
   const password = process.env.ENV_ENCRYPTION_KEY;
-  if (!password) throw new Error("ENV_ENCRYPTION_KEY is required");
-  return password;
+  const trimmed = typeof password === 'string' ? password.trim() : '';
+  if (!trimmed) throw new Error('ENV_ENCRYPTION_KEY is required');
+  if (trimmed.length < 32) {
+    throw new Error('ENV_ENCRYPTION_KEY must be at least 32 characters');
+  }
+  if (TEMPLATE_KEY_PATTERN.test(trimmed) || /^(.)\1+$/.test(trimmed)) {
+    throw new Error('ENV_ENCRYPTION_KEY must not use a template or placeholder value');
+  }
+  return password!;
 };
 
 const getV1Key = async (): Promise<Buffer> => {
@@ -77,6 +87,7 @@ export const deserializeEncrypted = (serialized: string): EncryptedData => {
 };
 
 export const decryptEnvVarsForDeployment = async (envVars: Array<{ key: string; valueEncrypted: string }>): Promise<Record<string, string>> => {
+  if (envVars.length > 0) getPassword();
   const result: Record<string, string> = {};
   for (const env of envVars) {
     if (env.valueEncrypted) {

@@ -48,6 +48,17 @@ describe("Bound approvals", () => {
     vi.stubEnv("CLOUDSCALE_ACTION_SIGNING_SECRET", randomUUID());
     expect(() => assertConfirmation(proposal, token, now)).toThrow(/does not match/);
   });
+
+  it("rejects weak or public template approval keys in both configuration paths", () => {
+    vi.stubEnv("CLOUDSCALE_ACTION_SIGNING_SECRET", "");
+    for (const value of ["short", "your-secret-template-" + "x".repeat(48)]) {
+      vi.stubEnv("NEXTAUTH_SECRET", value);
+      expect(() => confirmationToken(proposal)).toThrow(/unavailable/);
+    }
+    vi.stubEnv("NEXTAUTH_SECRET", randomUUID());
+    vi.stubEnv("CLOUDSCALE_ACTION_SIGNING_SECRET", "replace-me-" + "x".repeat(48));
+    expect(() => confirmationToken(proposal)).toThrow(/unavailable/);
+  });
   it("binds every operation parameter to the exact saved proposal", () => {
     const token = confirmationToken(proposal);
     expect(() => assertConfirmation(proposal, token, now)).not.toThrow();

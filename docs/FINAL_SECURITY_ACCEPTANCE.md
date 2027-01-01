@@ -74,3 +74,12 @@ All 40 API route files under `apps/web/src/app/api/**` plus `/deployments/[id]` 
 - Mutating browser requests pass through `proxy.ts` `allowsRequestOrigin(req)` (plus explicit `sameOrigin` on Copilot endpoints).
 - External webhooks (`/api/github/webhook`, `/api/webhooks/clerk`) verify HMAC/Svix signatures with 1 MiB body caps (Caddy).
 - `/internal/metrics` requires timing-safe Bearer token (`>= 32` chars) and returns `404` when disabled or unauthorized.
+
+## Latest security acceptance (2027-01-02 IST)
+
+Controlled Preview passed hosted worker acceptance and published CI. Fresh checks confirmed database and Redis readiness, signed Clerk deletion and its database tombstone, branch-specific managed service secrets, and protected deployment access. An unexpectedly present empty fixture role and schema were removed only with explicit owner approval. The original Preview schema remained intact. Upstash DBSIZE returned zero and Docker test artifacts were absent.
+
+The trusted-local worker still mounts the Docker socket. Independently verified hostile-workload isolation remains a production blocker. Both local runtimes share the same configured encryption key and retained backups may contain encrypted data. The currently active Clerk bypass matches the Jan 1 label; the Dec 31 bypass is system-designated and needs dependency review and approval before revocation. Two OIDC files contain expired tokens. Historical SQL and JSON files are ignored, match Git history, and require retention approval before deletion.
+
+The additional local approval-signing guard rejects short and public-template secrets in either the dedicated key or legacy fallback. It passed 351 tests, TypeScript, ESLint and the 25/25-page Next.js build. Configure a dedicated strong secret privately before deploying this change or enabling real approvals. Nothing was deployed or rotated in this pass.
+- Approved disposable private transfer key cleanup remains blocked: the shell policy rejected deletion of exactly D:/Codex-Creative-Studio/caches/temp/cloudscale-credential-439ca093/private.pem even after explicit owner consent. A read-only check confirmed the file remains present. The associated disposable database login has already been removed. No other credential files were changed.

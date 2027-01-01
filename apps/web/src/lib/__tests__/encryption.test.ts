@@ -1,5 +1,9 @@
-import { describe, it, expect, beforeAll } from 'vitest';
-import { encrypt, decrypt, serializeEncrypted, deserializeEncrypted } from '../encryption';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
+import { encrypt, decrypt, serializeEncrypted, deserializeEncrypted, decryptEnvVarsForDeployment } from '../encryption';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('Encryption Utilities', () => {
   const testValue = 'test-secret-value-123';
@@ -54,5 +58,45 @@ describe('Encryption Utilities', () => {
   it('should fail to decrypt with wrong key', async () => {
     const wrongKeyData = { ...encryptedData, data: Buffer.from('wrong').toString('base64') };
     await expect(decrypt(wrongKeyData)).rejects.toThrow();
+  });
+
+  it('rejects missing, short, repetitive, and template encryption keys without echoing values', async () => {
+    const badKeys = [
+      '',
+      '   ',
+      'too-short-key',
+      'a'.repeat(31),
+      `   ${'a'.repeat(16)}   `,
+      'x'.repeat(48),
+      'your-encryption-key-must-be-32-chars-minimum-change-in-production',
+      `replace-me-${'z'.repeat(40)}`,
+      `change-this-${'k'.repeat(40)}`,
+      `example-secret-${'m'.repeat(40)}`,
+      `placeholder-${'n'.repeat(40)}`,
+      `default-key-${'p'.repeat(40)}`,
+      `generate-key-${'q'.repeat(40)}`,
+      `insecure-key-${'r'.repeat(40)}`,
+      `${'w'.repeat(40)}-change-in-production`,
+    ];
+    for (const candidate of badKeys) {
+      vi.stubEnv('ENV_ENCRYPTION_KEY', candidate);
+      const errEncrypt = await encrypt(testValue).catch((e: Error) => e);
+      expect(errEncrypt).toBeInstanceOf(Error);
+      if (candidate.trim()) expect((errEncrypt as Error).message).not.toContain(candidate.trim());
+      await expect(decrypt(encryptedData)).rejects.toThrow(/ENV_ENCRYPTION_KEY/);
+      await expect(
+        decryptEnvVarsForDeployment([{ key: 'SAMPLE', valueEncrypted: serializeEncrypted(encryptedData) }])
+      ).rejects.toThrow(/ENV_ENCRYPTION_KEY/);
+    }
+  });
+
+  it('accepts an exact 32-character non-template key and preserves v1/v2 round-trip compatibility', async () => {
+    const exactKey = 'K7mP2qR9vX4nB6wL8cT1yF3hJ5dS0aZ!';
+    expect(exactKey.length).toBe(32);
+    vi.stubEnv('ENV_ENCRYPTION_KEY', exactKey);
+    const v2 = await encrypt(testValue);
+    expect(await decrypt(v2)).toBe(testValue);
+    const out = await decryptEnvVarsForDeployment([{ key: 'TOKEN_NAME', valueEncrypted: serializeEncrypted(v2) }]);
+    expect(out).toEqual({ TOKEN_NAME: testValue });
   });
 });
