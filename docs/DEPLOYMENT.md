@@ -31,6 +31,7 @@
    Invoke-WebRequest http://localhost:3000/api/ready -UseBasicParsing
    docker exec cloudscale_worker node -e "fetch('http://127.0.0.1:9464/ready').then(r=>process.exit(r.ok?0:1))"
    ```
+   *(For isolated hosted Preview worker acceptance, use `scripts/Test-PreviewWorker.cjs` via a disposable `cs_probe_<8-hex>` schema/role with `CLOUDSCALE_CONFIRMED_PREVIEW_PROJECT=sltupmsjnrfiodpnmnlw`, `CLOUDSCALE_PUBLIC_EXECUTION=0`, and strict `DATABASE_SSL_CA_FILE`. Always drop the disposable role/schema, remove any `cs-test-*` Docker network, and verify zero leftover `cs-test-<hex>:*` keys remain in Redis without calling `FLUSHDB`/`FLUSHALL`.)*
 
 ## 2. Optional Overlays
 
