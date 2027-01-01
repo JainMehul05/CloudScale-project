@@ -1,11 +1,12 @@
 const { Queue } = require('bullmq');
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
-const { redisConnectionOptions } = require('../../packages/redis.cjs');
+const { redisConnectionOptions, redisQueuePrefix } = require('../../packages/redis.cjs');
 
 const prisma = new PrismaClient();
 
 const deploymentQueue = new Queue('deployment-queue', {
+    prefix: redisQueuePrefix(),
     connection: redisConnectionOptions(),
 });
 
@@ -70,6 +71,9 @@ async function sendTestJob() {
                 repoUrl: project.githubRepo,
                 branch: project.branch,
                 assignedPort: project.port
+            },
+            {
+                jobId: deployment.id,
             }
         );
 

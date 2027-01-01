@@ -11,3 +11,4 @@ export interface RedisConnectionOptions {
 
 export function redisPassword(env?: NodeJS.ProcessEnv): string | undefined;
 export function redisConnectionOptions(env?: NodeJS.ProcessEnv): RedisConnectionOptions;
+export function redisQueuePrefix(env?: NodeJS.ProcessEnv): string;

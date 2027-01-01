@@ -4,46 +4,12 @@ const os = require('node:os');
 const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
 const { createHash, randomUUID } = require('node:crypto');
-const { isIPv4, isIPv6 } = require('node:net');
 const tar = require('tar-stream');
-const { createDockerClient, isolatedRuntimeConfig } = require('./docker-client');
+const { createDockerClient, isolatedRuntimeConfig, isLoopbackOrLinkLocalHost } = require('./docker-client');
 const { followBuild } = require('./docker-build');
 
 const MAX_ARTIFACT = 512 * 1024 * 1024;
 const BUILD_TIMEOUT = 15 * 60 * 1000;
-
-function isLoopbackOrLinkLocalHost(rawHost) {
-  const host = rawHost.toLowerCase().replace(/\.+$/, '');
-  if (!host || host === 'localhost' || host.endsWith('.localhost') || host === 'host.docker.internal') return true;
-  if (isIPv4(host)) return host === '0.0.0.0' || /^127\./.test(host) || /^169\.254\./.test(host);
-  const unwrapped = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
-  if (!isIPv6(unwrapped)) return false;
-  const parts = unwrapped.split('::');
-  if (parts.length > 2) return true;
-  const expand = (segment) => (segment ? segment.split(':') : []);
-  const left = expand(parts[0]);
-  const right = parts.length === 2 ? expand(parts[1]) : [];
-  if (right.length && right[right.length - 1].includes('.')) {
-    const octets = right.pop().split('.').map(Number);
-    if (octets.length !== 4) return true;
-    right.push(((octets[0] << 8) | octets[1]).toString(16), ((octets[2] << 8) | octets[3]).toString(16));
-  }
-  const missing = 8 - (left.length + right.length);
-  if (parts.length === 1 && missing !== 0) return true;
-  const groups = [...left, ...Array(Math.max(0, missing)).fill('0'), ...right].map(g => parseInt(g || '0', 16));
-  if (groups.length !== 8 || groups.some(Number.isNaN)) return true;
-  const allZeroPrefix6 = groups.slice(0, 6).every(g => g === 0);
-  const allZeroPrefix7 = allZeroPrefix6 && groups[6] === 0;
-  // Reject ::, ::1, fe80::/10, and IPv4-mapped ::ffff:0:0/96 targeting 0/127/169.254.
-  if (allZeroPrefix7 && (groups[7] === 0 || groups[7] === 1)) return true;
-  if ((groups[0] & 0xffc0) === 0xfe80) return true;
-  if (groups.slice(0, 5).every(g => g === 0) && groups[5] === 0xffff) {
-    const a = groups[6] >> 8;
-    const b = groups[6] & 0xff;
-    return a === 0 || a === 127 || (a === 169 && b === 254);
-  }
-  return false;
-}
 
 function validateExecutionConfig(env) {
   const mode = env.CLOUDSCALE_EXECUTION_MODE;

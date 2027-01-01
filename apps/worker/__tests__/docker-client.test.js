@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDockerClient, createRuntimeDockerClient, isolatedRuntimeConfig, healthProbeHost } from '../docker-client.js';
+import { createDockerClient, createRuntimeDockerClient, isolatedRuntimeConfig, isLoopbackOrLinkLocalHost, healthProbeHost } from '../docker-client.js';
 
 describe('workload health retry routing', () => {
   const inspect = IPAddress => ({ Name: '/deployment', NetworkSettings: { Networks: {
@@ -49,5 +49,34 @@ describe('createDockerClient', () => {
     expect(isolatedRuntimeConfig({ CLOUDSCALE_RUNTIME_DOCKER_HOST: 'https://runtime.internal:2376', CLOUDSCALE_RUNTIME_DOCKER_CERT_PATH: '/runtime-tls' })).toEqual({
       DOCKER_HOST: 'https://runtime.internal:2376/', DOCKER_TLS_VERIFY: '1', DOCKER_CERT_PATH: '/runtime-tls',
     });
+  });
+
+  it.each([
+    'https://localhost:2376',
+    'https://sub.localhost:2376',
+    'https://host.docker.internal:2376',
+    'https://0.0.0.0:2376',
+    'https://0.1.2.3:2376',
+    'https://127.0.0.1:2376',
+    'https://169.254.169.254:2376',
+    'https://[::]:2376',
+    'https://[::1]:2376',
+    'https://[::ffff:127.0.0.1]:2376',
+    'https://[::ffff:169.254.169.254]:2376',
+    'https://[fe80::1]:2376',
+    'https://u:p@runtime.internal:2376',
+    'https://runtime.internal:2376/path',
+  ])('rejects unsafe isolated runtime endpoint %s', endpoint => {
+    expect(() => isolatedRuntimeConfig({
+      CLOUDSCALE_RUNTIME_DOCKER_HOST: endpoint,
+      CLOUDSCALE_RUNTIME_DOCKER_CERT_PATH: '/runtime-tls',
+    })).toThrow(/dedicated non-local HTTPS/);
+  });
+
+  it('validates IPv4-mapped IPv6 octets strictly', () => {
+    expect(isLoopbackOrLinkLocalHost('::ffff:127.0.0.1')).toBe(true);
+    expect(isLoopbackOrLinkLocalHost('::ffff:999.0.0.1')).toBe(true);
+    expect(isLoopbackOrLinkLocalHost('::ffff:127..1')).toBe(true);
+    expect(isLoopbackOrLinkLocalHost('runtime.internal')).toBe(false);
   });
 });

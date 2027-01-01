@@ -10,7 +10,7 @@ const path = require('path');
 const tar = require('tar-stream');
 const cron = require('node-cron');
 const Redis = require('ioredis');
-const { redisConnectionOptions } = require('../../packages/redis.cjs');
+const { redisConnectionOptions, redisQueuePrefix } = require('../../packages/redis.cjs');
 const { decryptEnvRecord } = require('./env-crypto');
 const { removeExpiredContainer } = require('./cleanup-container');
 const { purgeExpiredRecords } = require('./cleanup-records');
@@ -36,6 +36,7 @@ console.log(`[Builder] Execution mode: ${builder.mode}`);
 if (builder.mode === 'trusted-local') console.warn('[Builder] Trusted development builds share the runtime Docker daemon.');
 
 const redisConnection = redisConnectionOptions();
+const queuePrefix = redisQueuePrefix();
 
 const redis = new Redis({ ...redisConnection, lazyConnect: true });
 redis.on('ready', () => telemetry.event('redis.ready'));
@@ -488,7 +489,7 @@ async function localBuildPath(root, relative) {
 }
 
 console.log('🚀 CloudScale Worker Engine Initialized...');
-console.log('📡 Listening for deployment jobs on queue: "deployment-queue"...');
+console.log(`📡 Listening for deployment jobs on queue: "${queuePrefix}:deployment-queue"...`);
 
 const worker = new Worker(
   'deployment-queue',
@@ -849,6 +850,7 @@ const worker = new Worker(
     }
   }, { deploymentId: job.data?.deploymentId, parent: job.data?.traceparent ?? null, kind: 'CONSUMER' }),
   {
+    prefix: queuePrefix,
     connection: redisConnection,
     maxStalledCount: 2,
     stalledInterval: 30000,
@@ -858,6 +860,7 @@ const worker = new Worker(
 );
 
 const recoveryQueue = new Queue('deployment-queue', {
+  prefix: queuePrefix,
   connection: {
     ...redisConnection,
     connectTimeout: 3000,
@@ -990,6 +993,7 @@ lifecycleWorker = startLifecycleWorker({
   prisma,
   docker,
   redisConnection,
+  queuePrefix,
   deploymentsDir,
   testRun,
   telemetry,

@@ -1,5 +1,5 @@
 import { Queue, QueueEvents, type Job } from "bullmq";
-import { redisConnectionOptions } from "../../../../packages/redis.cjs";
+import { redisConnectionOptions, redisQueuePrefix } from "../../../../packages/redis.cjs";
 
 export const LIFECYCLE_QUEUE = "lifecycle-queue";
 
@@ -64,13 +64,16 @@ export async function requestContainerLifecycle(
   payload: LifecycleJobPayload,
   timeoutMs = 35000
 ): Promise<LifecycleJobResult> {
+  const prefix = redisQueuePrefix();
   const queue = new Queue<LifecycleJobPayload, LifecycleJobResult>(LIFECYCLE_QUEUE, {
+    prefix,
     connection: {
       ...redisBaseOptions(),
       maxRetriesPerRequest: 1,
     },
   });
   const queueEvents = new QueueEvents(LIFECYCLE_QUEUE, {
+    prefix,
     connection: {
       ...redisBaseOptions(),
       maxRetriesPerRequest: null,

@@ -2,6 +2,7 @@ const { readFileSync } = require('node:fs');
 const { isIP } = require('node:net');
 
 const LEGACY_KEYS = ['REDIS_HOST', 'REDIS_PORT', 'REDIS_PASSWORD', 'REDIS_PASSWORD_FILE'];
+const QUEUE_PREFIX_PATTERN = /^[a-zA-Z0-9_-]{1,32}$/;
 
 let cachedPasswordFile;
 let cachedPassword;
@@ -124,4 +125,13 @@ function redisConnectionOptions(env = process.env) {
   };
 }
 
-module.exports = { redisPassword, redisConnectionOptions };
+function redisQueuePrefix(env = process.env) {
+  const raw = env.CLOUDSCALE_QUEUE_PREFIX;
+  if (raw === undefined || raw === '') return 'bull';
+  if (typeof raw !== 'string' || !QUEUE_PREFIX_PATTERN.test(raw)) {
+    throw new Error('CLOUDSCALE_QUEUE_PREFIX must be 1-32 alphanumeric, hyphen, or underscore characters.');
+  }
+  return raw;
+}
+
+module.exports = { redisPassword, redisConnectionOptions, redisQueuePrefix };

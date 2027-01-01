@@ -1,7 +1,7 @@
 import { Queue } from "bullmq";
 import { prisma } from "@/lib/prisma";
 import { getTraceparent, operation } from "@/lib/telemetry";
-import { redisConnectionOptions } from "../../../../packages/redis.cjs";
+import { redisConnectionOptions, redisQueuePrefix } from "../../../../packages/redis.cjs";
 
 interface DeploymentJob {
   deploymentId: string;
@@ -17,6 +17,7 @@ interface DeploymentJob {
 
 export async function enqueueDeployment(job: DeploymentJob): Promise<void> {
   const queue = new Queue<DeploymentJob>("deployment-queue", {
+    prefix: redisQueuePrefix(),
     connection: {
       ...redisConnectionOptions(),
       maxRetriesPerRequest: 1,

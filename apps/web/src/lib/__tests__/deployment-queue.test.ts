@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { enqueueDeployment } from "../deployment-queue";
 
 const mocks = vi.hoisted(() => ({
+  queueConstructor: vi.fn(),
   waitUntilReady: vi.fn(),
   add: vi.fn(),
   getJob: vi.fn(),
@@ -11,6 +12,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("bullmq", () => ({
   Queue: class {
+    constructor(name: string, options: unknown) {
+      mocks.queueConstructor(name, options);
+    }
     on = vi.fn();
     waitUntilReady = mocks.waitUntilReady;
     add = mocks.add;
@@ -54,4 +58,21 @@ it("retains a job when the queue accepted it despite a lost acknowledgement", as
   expect(mocks.add).toHaveBeenCalledWith("build-job", expect.objectContaining(deployment), { jobId: "deployment" });
   expect(mocks.updateMany).not.toHaveBeenCalled();
   expect(mocks.close).toHaveBeenCalledOnce();
+});
+
+it("uses configured CLOUDSCALE_QUEUE_PREFIX and defaults to bull", async () => {
+  const previous = process.env.CLOUDSCALE_QUEUE_PREFIX;
+  mocks.add.mockResolvedValue({ id: "deployment" });
+  try {
+    delete process.env.CLOUDSCALE_QUEUE_PREFIX;
+    await enqueueDeployment(deployment);
+    expect(mocks.queueConstructor).toHaveBeenLastCalledWith("deployment-queue", expect.objectContaining({ prefix: "bull" }));
+
+    process.env.CLOUDSCALE_QUEUE_PREFIX = "cs_preview";
+    await enqueueDeployment(deployment);
+    expect(mocks.queueConstructor).toHaveBeenLastCalledWith("deployment-queue", expect.objectContaining({ prefix: "cs_preview" }));
+  } finally {
+    if (previous === undefined) delete process.env.CLOUDSCALE_QUEUE_PREFIX;
+    else process.env.CLOUDSCALE_QUEUE_PREFIX = previous;
+  }
 });

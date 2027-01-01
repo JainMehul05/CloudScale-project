@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const Docker = require('dockerode');
-const { isIPv4 } = require('node:net');
+const { isIPv4, isIPv6 } = require('node:net');
 
 const DEFAULT_DOCKER_HOST = 'unix:///var/run/docker.sock';
 
@@ -50,6 +50,41 @@ function createDockerClient(env = process.env) {
   return new Docker(options);
 }
 
+function isLoopbackOrLinkLocalHost(rawHost) {
+  const host = String(rawHost || '').toLowerCase().replace(/\.+$/, '');
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host === 'host.docker.internal') return true;
+  if (isIPv4(host)) return /^0\./.test(host) || /^127\./.test(host) || /^169\.254\./.test(host);
+  const unwrapped = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+  if (!isIPv6(unwrapped)) return unwrapped.includes(':');
+  const parts = unwrapped.split('::');
+  if (parts.length > 2) return true;
+  const expand = (segment) => (segment ? segment.split(':') : []);
+  const left = expand(parts[0]);
+  const right = parts.length === 2 ? expand(parts[1]) : [];
+  if (right.length && right[right.length - 1].includes('.')) {
+    const rawOctets = right.pop().split('.');
+    if (rawOctets.length !== 4 || rawOctets.some(part => !/^\d+$/.test(part))) return true;
+    const octets = rawOctets.map(Number);
+    if (octets.some(o => !Number.isInteger(o) || o < 0 || o > 255)) return true;
+    right.push(((octets[0] << 8) | octets[1]).toString(16), ((octets[2] << 8) | octets[3]).toString(16));
+  }
+  const missing = 8 - (left.length + right.length);
+  if (parts.length === 1 && missing !== 0) return true;
+  const groups = [...left, ...Array(Math.max(0, missing)).fill('0'), ...right].map(g => parseInt(g || '0', 16));
+  if (groups.length !== 8 || groups.some(Number.isNaN)) return true;
+  const allZeroPrefix6 = groups.slice(0, 6).every(g => g === 0);
+  const allZeroPrefix7 = allZeroPrefix6 && groups[6] === 0;
+  // Reject ::, ::1, fe80::/10, and IPv4-mapped ::ffff:0:0/96 targeting 0/127/169.254.
+  if (allZeroPrefix7 && (groups[7] === 0 || groups[7] === 1)) return true;
+  if ((groups[0] & 0xffc0) === 0xfe80) return true;
+  if (groups.slice(0, 5).every(g => g === 0) && groups[5] === 0xffff) {
+    const a = groups[6] >> 8;
+    const b = groups[6] & 0xff;
+    return a === 0 || a === 127 || (a === 169 && b === 254);
+  }
+  return false;
+}
+
 function isolatedRuntimeConfig(env) {
   let endpoint;
   try {
@@ -58,8 +93,9 @@ function isolatedRuntimeConfig(env) {
     throw new Error('An explicit isolated runtime Docker HTTPS endpoint is required.');
   }
   if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password ||
-      endpoint.pathname !== '/' || endpoint.search || endpoint.hash) {
-    throw new Error('Isolated runtime Docker must use an HTTPS endpoint without embedded credentials.');
+      endpoint.pathname !== '/' || endpoint.search || endpoint.hash ||
+      isLoopbackOrLinkLocalHost(endpoint.hostname)) {
+    throw new Error('Isolated runtime Docker must use a dedicated non-local HTTPS endpoint without embedded credentials.');
   }
   if (!env.CLOUDSCALE_RUNTIME_DOCKER_CERT_PATH) {
     throw new Error('Isolated runtime Docker mutual TLS credentials are required.');
@@ -91,4 +127,4 @@ function healthProbeHost(inspect, network, timedOut, allowPrivateFallback = true
   return inspect.Name.slice(1);
 }
 
-module.exports = { createDockerClient, createRuntimeDockerClient, isolatedRuntimeConfig, healthProbeHost, DEFAULT_DOCKER_HOST };
+module.exports = { createDockerClient, createRuntimeDockerClient, isolatedRuntimeConfig, isLoopbackOrLinkLocalHost, healthProbeHost, DEFAULT_DOCKER_HOST };

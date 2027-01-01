@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Redis from 'ioredis';
-import { redisConnectionOptions, redisPassword } from '../../../packages/redis.cjs';
+import { redisConnectionOptions, redisPassword, redisQueuePrefix } from '../../../packages/redis.cjs';
 import { redactText } from '../../../packages/observability.cjs';
 
 describe('authenticated Redis connection settings', () => {
@@ -176,6 +176,22 @@ describe('authenticated Redis connection settings', () => {
         else process.env[key] = previous[key];
       }
       rmSync(folder, { recursive: true });
+    }
+  });
+
+  it('validates configurable BullMQ queue prefixes and preserves bull default', () => {
+    expect(redisQueuePrefix({})).toBe('bull');
+    expect(redisQueuePrefix({ CLOUDSCALE_QUEUE_PREFIX: '' })).toBe('bull');
+    expect(redisQueuePrefix({ CLOUDSCALE_QUEUE_PREFIX: 'cs_preview-1' })).toBe('cs_preview-1');
+    for (const invalid of ['bad:prefix', 'bad prefix', 'bad*', '../escape', 'a'.repeat(33)]) {
+      let message = '';
+      try {
+        redisQueuePrefix({ CLOUDSCALE_QUEUE_PREFIX: invalid });
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toMatch(/CLOUDSCALE_QUEUE_PREFIX/);
+      expect(message).not.toContain(invalid);
     }
   });
 });

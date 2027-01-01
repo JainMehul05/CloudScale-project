@@ -1,6 +1,7 @@
 const { Worker } = require('bullmq');
 const fs = require('fs-extra');
 const path = require('node:path');
+const { redisQueuePrefix } = require('../../packages/redis.cjs');
 
 const LIFECYCLE_QUEUE = 'lifecycle-queue';
 
@@ -200,11 +201,12 @@ async function handleLifecycleJob(deps, job) {
   return { ok: false, status: 400, error: 'Unsupported lifecycle operation.' };
 }
 
-function startLifecycleWorker({ prisma, docker, redisConnection, deploymentsDir, testRun, telemetry }) {
+function startLifecycleWorker({ prisma, docker, redisConnection, deploymentsDir, testRun, telemetry, queuePrefix = redisQueuePrefix() }) {
   const lifecycleWorker = new Worker(
     LIFECYCLE_QUEUE,
     (job) => handleLifecycleJob({ prisma, docker, deploymentsDir, testRun, telemetry }, job),
     {
+      prefix: queuePrefix,
       connection: redisConnection,
       concurrency: 4,
       removeOnComplete: { age: 15, count: 200 },
