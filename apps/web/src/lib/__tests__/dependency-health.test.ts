@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   pgEnd: vi.fn(),
   redisConnect: vi.fn(),
   redisPing: vi.fn(),
+  redisEval: vi.fn(),
   redisDisconnect: vi.fn(),
 }));
 
@@ -31,6 +32,7 @@ vi.mock("ioredis", () => ({
       on: vi.fn(),
       connect: mocks.redisConnect,
       ping: mocks.redisPing,
+      eval: mocks.redisEval,
       disconnect: mocks.redisDisconnect,
     };
   }),
@@ -46,6 +48,7 @@ describe("probeDependencies sanitized failure diagnostics", () => {
     vi.unstubAllEnvs();
     mocks.pgConfigs.length = 0;
     mocks.pgEnd.mockResolvedValue(undefined);
+    mocks.redisEval.mockResolvedValue(1);
   });
 
   afterEach(() => {
@@ -84,6 +87,20 @@ describe("probeDependencies sanitized failure diagnostics", () => {
     const { probeDependencies } = await import("../dependency-health");
     expect(await probeDependencies()).toEqual({ database: true, redis: true });
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("rejects a read-only Redis connection even when PING succeeds", async () => {
+    vi.stubEnv("DATABASE_URL", "postgresql://user:pass@localhost:5432/app");
+    vi.stubEnv("REDIS_URL", "rediss://default_ro:fixture@cache.example.invalid:6379");
+    mocks.pgConnect.mockResolvedValueOnce(undefined);
+    mocks.pgQuery.mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    mocks.redisConnect.mockResolvedValueOnce(undefined);
+    mocks.redisPing.mockResolvedValueOnce("PONG");
+    mocks.redisEval.mockRejectedValueOnce(new Error("NOPERM private fixture"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { probeDependencies } = await import("../dependency-health");
+    expect(await probeDependencies()).toEqual({ database: true, redis: false });
+    expect(warn).toHaveBeenCalledWith("[Ready] Probe failed", expect.objectContaining({ dependency: "redis", stage: "write", reason: "redis_write_denied" }));
   });
 
   it("passes discrete pg fields with strict CA verification when DATABASE_SSL_CA is set", async () => {

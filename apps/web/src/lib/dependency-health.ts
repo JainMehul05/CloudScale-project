@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { statfs } from "node:fs/promises";
 import { isIP } from "node:net";
 import Redis from "ioredis";
@@ -78,6 +79,7 @@ function classifyProbeFailure(error: unknown, stage: string): string {
   const message = "message" in error && typeof error.message === "string" ? error.message : "";
   if (/NOAUTH/i.test(message)) return "NOAUTH";
   if (/WRONGPASS/i.test(message)) return "WRONGPASS";
+  if (/NOPERM|READONLY/i.test(message)) return "redis_write_denied";
   if (/timeout|timed out/i.test(message)) return "timeout";
   if (/DATABASE_SSL_CA/i.test(message)) return "database_ca_invalid";
   if (/Invalid DATABASE_URL/i.test(message)) return "database_url_invalid";
@@ -148,7 +150,17 @@ async function pingRedis() {
     await client.connect();
     stage = "ping";
     const pong = await client.ping();
-    if (pong === "PONG") return true;
+    if (pong === "PONG") {
+      // Queue producers and rate limiting require Lua and write permissions.
+      // The unique key is deleted atomically, with a TTL as a safety net.
+      stage = "write";
+      const result = await client.eval(
+        "if redis.call('SET', KEYS[1], '1', 'NX', 'EX', 10) then return redis.call('DEL', KEYS[1]) end return 0",
+        1,
+        `cloudscale:readiness:${randomUUID()}`,
+      );
+      if (result === 1) return true;
+    }
     console.warn("[Ready] Probe failed", {
       dependency: "redis",
       stage,
