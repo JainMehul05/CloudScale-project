@@ -4,6 +4,7 @@ const { Worker, Queue } = require('bullmq');
 const { createRuntimeDockerClient, healthProbeHost } = require('./docker-client');
 const { startLifecycleWorker } = require('./lifecycle-worker');
 const { PrismaClient } = require('@prisma/client');
+const { prismaConnectionOptions } = require('../../packages/database.cjs');
 const { cloneRepository } = require('./git-repository');
 const fs = require('fs-extra');
 const path = require('path');
@@ -28,7 +29,7 @@ const workloadNetwork = process.env.CLOUDSCALE_WORKLOAD_NETWORK;
 const dynamicPorts = Boolean(workloadNetwork) || process.env.CLOUDSCALE_DYNAMIC_PORTS === 'true';
 const testRun = process.env.CLOUDSCALE_TEST_RUN;
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient(prismaConnectionOptions());
 
 const docker = createRuntimeDockerClient();
 const builder = createBuildExecutor(docker);

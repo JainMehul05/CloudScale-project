@@ -4,11 +4,12 @@ See [FINAL_RELEASE_ACCEPTANCE_REPORT.md](FINAL_RELEASE_ACCEPTANCE_REPORT.md) for
 
 ## Consolidated Owner Checklist (Preview & Governance)
 
-1. **Completed — Preview Redis credential and readiness**
-   - The existing Upstash read-write TCP URI was saved in branch-specific Vercel `REDIS_URL`; protected deployment `dbe3701` is Ready and both health and readiness report success.
-   - Fresh bounded TLS/PING (344 ms including connect), Lua, BullMQ completion/retry/cancel, and cleanup passed. Readiness now rejects a PING-only read-only credential.
-   - Full application worker acceptance against hosted Preview remains open. Use a dedicated test workload, unique queue prefix, and the existing trusted local worker only after checking the isolated Preview environment. No public execution.
-   - Existing evidence shows Supabase SSL enforcement and GitHub main branch protection enabled. Keep historical screenshot removal and credential rotation on the owner checklist.
+1. **Completed (read-write Redis + Prisma TLS) / Pending disposable hosted worker test**
+   - Read-write Upstash `REDIS_URL` is live on `preview/clerk-integration` (`0d2e0f9` / `7s4pJCWZKpY68gcfPpeCEarLwWhr`): `/api/health` and write-aware `/api/ready` return `200` with `0` errors and `0` warnings (`0` `default_ro`/`NOPERM`).
+   - Fresh bounded TLS/PING (`344 ms` incl. connect), Lua, BullMQ completion/retry/cancel, and cleanup passed (`mission-upstash.log`).
+   - **Prisma runtime TLS gap closed:** `packages/database.cjs` + `scripts/Test-DatabaseTls.cjs` verify strict CA + hostname enforcement (`sslaccept=strict&sslcert=...`) across web, worker, `test-producer.js`, readiness probe, and `rotate-env-encryption-key.cjs`.
+   - **Single next manual action (Priority 1 — full hosted worker test):** To execute [scripts/Test-PreviewWorker.cjs](../scripts/Test-PreviewWorker.cjs) against hosted Supabase Preview + Upstash without touching `cs_preview`, create a temporary empty disposable schema + matching login role named `cs_probe_<8-hex>` on `sltupmsjnrfiodpnmnlw` (grants scoped strictly to `cs_probe_<8-hex>`), and supply its `DATABASE_URL`, `DATABASE_SSL_CA_FILE`, and read-write `REDIS_URL` via secure local process env (never chat). After verifying, drop the disposable role/schema.
+   - Existing evidence confirms Supabase SSL enforcement and GitHub `main` branch protection enabled. Delete the old exposed screenshot and local `.env.preview.tmp`.
 2. **Completed — All `15` canonical web migrations applied to Supabase Preview (`cs_preview`)**
    - Verified read-only on `sltupmsjnrfiodpnmnlw` (`2027-01-01`): `applied_migrations = 15`, `incomplete_migrations = 0`, `cs_tables = 21`, `pub_tables = 0`, `User = 1`, `Project = 0`, `Deployment = 0`, `EnvironmentVariable = 0`, `ClerkIdentityState = 4`, `ClerkWebhookDelivery = 5`, `fn_owner = cs_preview`, `fn_proconfig = {"search_path=pg_catalog, cs_preview, pg_temp"}`, `has_cs_migrator = 0`, `memberships = 0`, `active_sessions = 0`. Live Preview `/api/health` & `/api/ready` both return `200`.
 

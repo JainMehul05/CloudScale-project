@@ -1,5 +1,8 @@
+import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
-import { handleDeleteJob, handleLifecycleJob, handleStopJob } from '../lifecycle-worker.js';
+import { LIFECYCLE_QUEUE, handleDeleteJob, handleLifecycleJob, handleStopJob } from '../lifecycle-worker.js';
+
+const require = createRequire(import.meta.url);
 
 function createMocks() {
   const container = {
@@ -130,5 +133,60 @@ describe('lifecycle-worker', () => {
     const { prisma, docker } = createMocks();
     const result = await handleLifecycleJob({ prisma, docker }, { data: { action: 'exec' } });
     expect(result.status).toBe(400);
+  });
+
+  it('forwards explicit and env-configured queuePrefix to the BullMQ Worker', () => {
+    const { prisma, docker } = createMocks();
+    const constructorArgs = [];
+    const bullmqPath = require.resolve('bullmq');
+    const workerModulePath = require.resolve('../lifecycle-worker.js');
+    const prevBullmq = require.cache[bullmqPath];
+    const prevWorkerModule = require.cache[workerModulePath];
+    const prevPrefix = process.env.CLOUDSCALE_QUEUE_PREFIX;
+
+    try {
+      require.cache[bullmqPath] = {
+        id: bullmqPath,
+        filename: bullmqPath,
+        loaded: true,
+        exports: {
+          Worker: class {
+            constructor(name, processor, options) {
+              constructorArgs.push({ name, processor, options });
+            }
+            on() {}
+          },
+        },
+      };
+      delete require.cache[workerModulePath];
+      const { startLifecycleWorker } = require('../lifecycle-worker.js');
+
+      delete process.env.CLOUDSCALE_QUEUE_PREFIX;
+      startLifecycleWorker({ prisma, docker, redisConnection: { host: 'localhost', port: 6379 } });
+      expect(constructorArgs.at(-1)).toMatchObject({
+        name: LIFECYCLE_QUEUE,
+        options: expect.objectContaining({ prefix: 'bull' }),
+      });
+
+      startLifecycleWorker({ prisma, docker, redisConnection: { host: 'localhost', port: 6379 }, queuePrefix: 'cs-test-12345678' });
+      expect(constructorArgs.at(-1)).toMatchObject({
+        name: LIFECYCLE_QUEUE,
+        options: expect.objectContaining({ prefix: 'cs-test-12345678' }),
+      });
+
+      process.env.CLOUDSCALE_QUEUE_PREFIX = 'cs_preview';
+      startLifecycleWorker({ prisma, docker, redisConnection: { host: 'localhost', port: 6379 } });
+      expect(constructorArgs.at(-1)).toMatchObject({
+        name: LIFECYCLE_QUEUE,
+        options: expect.objectContaining({ prefix: 'cs_preview' }),
+      });
+    } finally {
+      if (prevBullmq) require.cache[bullmqPath] = prevBullmq;
+      else delete require.cache[bullmqPath];
+      if (prevWorkerModule) require.cache[workerModulePath] = prevWorkerModule;
+      else delete require.cache[workerModulePath];
+      if (prevPrefix === undefined) delete process.env.CLOUDSCALE_QUEUE_PREFIX;
+      else process.env.CLOUDSCALE_QUEUE_PREFIX = prevPrefix;
+    }
   });
 });

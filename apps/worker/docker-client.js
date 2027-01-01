@@ -2,10 +2,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const Docker = require('dockerode');
 const { isIPv4, isIPv6 } = require('node:net');
+const dns = require('node:dns');
+const https = require('node:https');
 
 const DEFAULT_DOCKER_HOST = 'unix:///var/run/docker.sock';
 
-function createDockerClient(env = process.env) {
+function createDockerClient(env = process.env, isolated = false) {
   const rawHost = (env.DOCKER_HOST || DEFAULT_DOCKER_HOST).trim();
   if (rawHost.startsWith('unix://')) {
     return new Docker({ socketPath: rawHost.slice('unix://'.length) });
@@ -45,6 +47,10 @@ function createDockerClient(env = process.env) {
     options.ca = fs.readFileSync(path.join(certPath, 'ca.pem'));
     options.cert = fs.readFileSync(path.join(certPath, 'cert.pem'));
     options.key = fs.readFileSync(path.join(certPath, 'key.pem'));
+    if (isolated) {
+      options.rejectUnauthorized = true;
+      options.agent = new https.Agent({ lookup: guardedLookup, rejectUnauthorized: true });
+    }
   }
 
   return new Docker(options);
@@ -76,6 +82,11 @@ function isLoopbackOrLinkLocalHost(rawHost) {
   const allZeroPrefix7 = allZeroPrefix6 && groups[6] === 0;
   // Reject ::, ::1, fe80::/10, and IPv4-mapped ::ffff:0:0/96 targeting 0/127/169.254.
   if (allZeroPrefix7 && (groups[7] === 0 || groups[7] === 1)) return true;
+  // Deprecated IPv4-compatible, IPv4-translated (RFC 2765), and NAT64 translation
+  // prefixes can hide a local IPv4 destination. Dedicated Docker endpoints must use direct addresses.
+  if (allZeroPrefix6 ||
+      (groups.slice(0, 4).every(g => g === 0) && groups[4] === 0xffff && groups[5] === 0) ||
+      (groups[0] === 0x64 && groups[1] === 0xff9b)) return true;
   if ((groups[0] & 0xffc0) === 0xfe80) return true;
   if (groups.slice(0, 5).every(g => g === 0) && groups[5] === 0xffff) {
     const a = groups[6] >> 8;
@@ -83,6 +94,20 @@ function isLoopbackOrLinkLocalHost(rawHost) {
     return a === 0 || a === 127 || (a === 169 && b === 254);
   }
   return false;
+}
+
+function guardedLookup(host, options, callback, lookup = dns.lookup) {
+  // Validate the exact addresses returned to the socket, avoiding a separate
+  // preflight resolution that could race a later DNS lookup.
+  const opts = typeof options === 'number' ? { family: options } : (options || {});
+  lookup(host, { ...opts, all: true }, (error, addresses) => {
+    if (error) return callback(error);
+    if (!Array.isArray(addresses) || !addresses.length || addresses.some(entry => isLoopbackOrLinkLocalHost(entry.address))) {
+      return callback(new Error('Isolated Docker DNS resolved to a forbidden address.'));
+    }
+    if (opts.all) return callback(null, addresses);
+    return callback(null, addresses[0].address, addresses[0].family);
+  });
 }
 
 function isolatedRuntimeConfig(env) {
@@ -110,7 +135,7 @@ function isolatedRuntimeConfig(env) {
 function createRuntimeDockerClient(env = process.env) {
   if (env.CLOUDSCALE_EXECUTION_MODE === 'isolated') {
     if (env.DOCKER_HOST) throw new Error('Isolated execution must not inherit DOCKER_HOST.');
-    return createDockerClient(isolatedRuntimeConfig(env));
+    return createDockerClient(isolatedRuntimeConfig(env), true);
   }
   return createDockerClient(env);
 }
@@ -127,4 +152,4 @@ function healthProbeHost(inspect, network, timedOut, allowPrivateFallback = true
   return inspect.Name.slice(1);
 }
 
-module.exports = { createDockerClient, createRuntimeDockerClient, isolatedRuntimeConfig, isLoopbackOrLinkLocalHost, healthProbeHost, DEFAULT_DOCKER_HOST };
+module.exports = { createDockerClient, createRuntimeDockerClient, isolatedRuntimeConfig, isLoopbackOrLinkLocalHost, guardedLookup, healthProbeHost, DEFAULT_DOCKER_HOST };

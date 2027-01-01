@@ -7,7 +7,8 @@ const prisma = new PrismaClient();
 const origin = process.env.NEXTAUTH_URL;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const [repository, branch, run] = process.argv.slice(2);
-const { redisConnectionOptions } = require('/app/packages/redis.cjs');
+const { redisConnectionOptions, redisQueuePrefix } = require('/app/packages/redis.cjs');
+const queuePrefix = redisQueuePrefix();
 const redis = new Redis({ ...redisConnectionOptions(), maxRetriesPerRequest: 1 });
 async function probe(endpoint, body) {
   const response = await fetch('http://dockerprobe:8026' + endpoint, {
@@ -315,7 +316,7 @@ async function verifyStream(request, id, marker) {
 
   // Persist exactly the state left behind by a crash before queue submission.
   const orphan = await prisma.deployment.create({ data: { projectId: project.id } });
-  assert.equal(await redis.exists('bull:deployment-queue:' + orphan.id), 0);
+  assert.equal(await redis.exists(`${queuePrefix}:deployment-queue:${orphan.id}`), 0);
   const recovered = await poll(owner, orphan.id, 'RUNNING');
   await verifyRunning(recovered);
   const validationLogs = await prisma.deploymentLog.count({

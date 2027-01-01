@@ -32,6 +32,7 @@ COPY apps/web/src ./apps/web/src
 COPY packages/github.cjs packages/github.d.cts ./packages/
 COPY packages/observability.cjs packages/observability.d.cts ./packages/
 COPY packages/redis.cjs packages/redis.d.cts ./packages/
+COPY packages/database.cjs packages/database.d.cts ./packages/
 COPY apps/web/next.config.ts ./apps/web/
 COPY apps/web/tsconfig.json apps/web/postcss.config.mjs ./apps/web/
 
@@ -52,6 +53,7 @@ COPY --from=builder /app/apps/web/.next/standalone/apps/web/ ./apps/web/
 # Keep builder's node_modules for serverExternalPackages (Prisma, OpenTelemetry, Pino, prom-client, pg)
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages/redis.cjs ./packages/redis.cjs
+COPY --from=builder /app/packages/database.cjs ./packages/database.cjs
 RUN set -e; \
     set -- /app/node_modules/.prisma/client/libquery_engine-linux-musl*.so.node; \
     test "$#" -eq 1; test -s "$1"; \

@@ -12,16 +12,20 @@
    ```powershell
    docker compose up -d --wait postgres redis
    ```
-3. Apply database migrations (`14` directories under `apps/web/prisma/migrations/`):
+3. Apply database migrations (`15` directories under `apps/web/prisma/migrations/`):
    ```powershell
    $env:DATABASE_URL = "postgresql://cloudscale:cloudscale123@localhost:5432/cloudscale?schema=public"
    node node_modules/prisma/build/index.js migrate deploy --schema apps/web/prisma/schema.prisma
    ```
-4. Build and start the non-root (`node`, UID 1000) web and worker containers:
+   *(For remote TLS databases such as Supabase Preview, set `DATABASE_SSL_CA` or `DATABASE_SSL_CA_FILE` — never both — and `DATABASE_SSL_REQUIRED=1` where TLS is mandatory. `packages/database.cjs` enforces strict CA + hostname verification for Prisma clients via `sslaccept=strict&sslcert=...` and `apps/web/src/lib/dependency-health.ts` enforces the same CA for the `pg` `/api/ready` probe. Never use a read-only Redis user for `REDIS_URL`; when connecting to managed TLS Redis like Upstash, provide the standard read-write `rediss://default:...` URI without legacy `REDIS_HOST`/`REDIS_PORT`/`REDIS_PASSWORD`/`REDIS_PASSWORD_FILE` variables set.)*
+4. Optional queue isolation & key rotation:
+   - Set `CLOUDSCALE_QUEUE_PREFIX` (1–32 chars `[a-zA-Z0-9_-]`, default `bull`) consistently on web and worker to isolate BullMQ queues sharing one Redis instance.
+   - Use `node scripts/rotate-env-encryption-key.cjs` (dry-run default; `--apply --rollback-file <path>`; `--rollback <path>`) to rotate `ENV_ENCRYPTION_KEY` transactionally using env-only secrets (`DATABASE_URL`, `OLD_ENV_ENCRYPTION_KEY`, `NEW_ENV_ENCRYPTION_KEY`, optional `DATABASE_SSL_CA`/`DATABASE_SSL_CA_FILE`).
+5. Build and start the non-root (`node`, UID 1000) web and worker containers:
    ```powershell
    docker compose up -d --build --wait web worker
    ```
-5. Verify health (web `/api/health` & `/api/ready`, plus worker loopback `/ready` checking BullMQ/Redis/PostgreSQL):
+6. Verify health (web `/api/health` & `/api/ready`, plus worker loopback `/ready` checking BullMQ/Redis/PostgreSQL):
    ```powershell
    Invoke-WebRequest http://localhost:3000/api/health -UseBasicParsing
    Invoke-WebRequest http://localhost:3000/api/ready -UseBasicParsing

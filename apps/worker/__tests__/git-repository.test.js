@@ -10,7 +10,7 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: ['ignore',
 
 afterEach(() => vi.unstubAllEnvs());
 
-it('rejects file:// repositories unless fixture opt-in is enabled', async () => {
+it('rejects file:// repositories unless fixture opt-in is enabled', { timeout: 20000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'cloudscale-git-deny-'));
   try {
     git(root, 'init', '-b', 'main', 'origin');

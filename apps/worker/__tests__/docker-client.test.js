@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createDockerClient, createRuntimeDockerClient, isolatedRuntimeConfig, isLoopbackOrLinkLocalHost, healthProbeHost } from '../docker-client.js';
+import { createDockerClient, createRuntimeDockerClient, isolatedRuntimeConfig, isLoopbackOrLinkLocalHost, guardedLookup, healthProbeHost } from '../docker-client.js';
 
 describe('workload health retry routing', () => {
   const inspect = IPAddress => ({ Name: '/deployment', NetworkSettings: { Networks: {
@@ -78,5 +81,39 @@ describe('createDockerClient', () => {
     expect(isLoopbackOrLinkLocalHost('::ffff:999.0.0.1')).toBe(true);
     expect(isLoopbackOrLinkLocalHost('::ffff:127..1')).toBe(true);
     expect(isLoopbackOrLinkLocalHost('runtime.internal')).toBe(false);
+  });
+
+  it.each(['::127.0.0.1', '::7f00:1', '::ffff:0:127.0.0.1', '::ffff:0:169.254.169.254', '64:ff9b::a9fe:a9fe', '64:ff9b:1::7f00:1'])('rejects translated isolated Docker address %s', address => {
+    expect(isLoopbackOrLinkLocalHost(address)).toBe(true);
+  });
+
+  it('rejects DNS responses mixing a dedicated address with a forbidden address', async () => {
+    const lookup = (_host, _options, cb) => cb(null, [{ address: '10.0.0.8', family: 4 }, { address: '127.0.0.1', family: 4 }]);
+    await expect(new Promise((resolve, reject) => guardedLookup('runtime.internal', { all: true }, (err, result) => err ? reject(err) : resolve(result), lookup))).rejects.toThrow(/forbidden/);
+  });
+
+  it('passes the verified DNS address directly to the socket callback', async () => {
+    const lookup = (_host, _options, cb) => cb(null, [{ address: '10.0.0.8', family: 4 }]);
+    await expect(new Promise((resolve, reject) => guardedLookup('runtime.internal', { all: false }, (err, address, family) => err ? reject(err) : resolve([address, family]), lookup))).resolves.toEqual(['10.0.0.8', 4]);
+    await expect(new Promise((resolve, reject) => guardedLookup('runtime.internal', 4, (err, address, family) => err ? reject(err) : resolve([address, family]), lookup))).resolves.toEqual(['10.0.0.8', 4]);
+  });
+
+  it('attaches guardedLookup agent with rejectUnauthorized pinned in isolated mode while retaining mTLS credentials', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cs-docker-mtls-'));
+    try {
+      for (const name of ['ca.pem', 'cert.pem', 'key.pem']) writeFileSync(join(dir, name), `fixture-${name}`);
+      const client = createDockerClient({
+        DOCKER_HOST: 'https://runtime.internal:2376',
+        DOCKER_TLS_VERIFY: '1',
+        DOCKER_CERT_PATH: dir,
+      }, true);
+      expect(client.modem.ca.toString()).toBe('fixture-ca.pem');
+      expect(client.modem.cert.toString()).toBe('fixture-cert.pem');
+      expect(client.modem.key.toString()).toBe('fixture-key.pem');
+      expect(client.modem.agent.options.lookup).toBe(guardedLookup);
+      expect(client.modem.agent.options.rejectUnauthorized).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

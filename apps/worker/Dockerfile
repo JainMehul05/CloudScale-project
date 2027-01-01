@@ -33,6 +33,7 @@ COPY apps/worker/deployment-notifications.js apps/worker/reconcile-interrupted.j
 COPY packages/github.cjs ./packages/
 COPY packages/observability.cjs ./packages/
 COPY packages/redis.cjs packages/redis.d.cts ./packages/
+COPY packages/database.cjs packages/database.d.cts ./packages/
 
 # Production stage
 FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS runner

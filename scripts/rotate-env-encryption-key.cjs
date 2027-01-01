@@ -25,6 +25,7 @@ const { createCipheriv, randomBytes, scrypt } = require('node:crypto');
 const { promisify } = require('node:util');
 const { Client } = require('pg');
 const { decryptEnvRecord } = require('../apps/worker/env-crypto');
+const { databaseCa, isDatabaseTlsRequired } = require('../packages/database.cjs');
 
 const scryptAsync = promisify(scrypt);
 const SCHEMA_PATTERN = /^[a-z_][a-z0-9_]{0,62}$/;
@@ -64,27 +65,6 @@ function parseArgs(argv) {
   return { mode, rollbackFile, restorePath };
 }
 
-function resolveSslCa(env) {
-  if (env.DATABASE_SSL_CA && env.DATABASE_SSL_CA_FILE) {
-    throw new Error('Configure either DATABASE_SSL_CA or DATABASE_SSL_CA_FILE, not both.');
-  }
-  if (env.DATABASE_SSL_CA) {
-    const pem = env.DATABASE_SSL_CA.replace(/\\n/g, '\n').trim();
-    if (!pem) throw new Error('DATABASE_SSL_CA is empty.');
-    return pem;
-  }
-  if (env.DATABASE_SSL_CA_FILE) {
-    try {
-      const pem = fs.readFileSync(env.DATABASE_SSL_CA_FILE, 'utf8').trim();
-      if (!pem) throw new Error('empty');
-      return pem;
-    } catch {
-      throw new Error('DATABASE_SSL_CA_FILE could not be read.');
-    }
-  }
-  return undefined;
-}
-
 function buildPgConfig(env) {
   const rawUrl = env.DATABASE_URL;
   if (!rawUrl) throw new Error('DATABASE_URL is required.');
@@ -104,8 +84,11 @@ function buildPgConfig(env) {
     throw new Error('DATABASE_URL schema parameter is invalid.');
   }
 
-  const ca = resolveSslCa(env);
+  const ca = databaseCa(env);
   if (!ca) {
+    if (isDatabaseTlsRequired(parsed, env)) {
+      throw new Error('DATABASE_SSL_CA or DATABASE_SSL_CA_FILE is required for database TLS.');
+    }
     return { clientConfig: { connectionString: rawUrl }, schema };
   }
 
@@ -361,7 +344,7 @@ if (require.main === module) {
     .catch((error) => {
       const message = error instanceof Error ? error.message : 'Rotation failed.';
       // Never print raw driver error payloads that could contain URIs or row values.
-      const safe = /^(Cannot combine|--rollback|Unsupported argument|Configure either|DATABASE_URL|OLD_ENV_ENCRYPTION_KEY|NEW_ENV_ENCRYPTION_KEY|Rollback |Failed to |Round-trip |Post-update |Unexpected row)/.test(message)
+      const safe = /^(Cannot combine|--rollback|Unsupported argument|Configure either|Duplicate sslmode|DATABASE_URL|DATABASE_SSL_CA|Invalid DATABASE_SSL_CA|OLD_ENV_ENCRYPTION_KEY|NEW_ENV_ENCRYPTION_KEY|Rollback |Failed to |Round-trip |Post-update |Unexpected row)/.test(message)
         ? message
         : 'Rotation failed (database or I/O error).';
       console.error(JSON.stringify({ ok: false, error: safe }));

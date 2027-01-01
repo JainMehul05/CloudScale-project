@@ -128,7 +128,7 @@ function createBuildExecutor(runtime, env = process.env, dependencies = {}) {
       DOCKER_HOST: config.address,
       DOCKER_TLS_VERIFY: '1',
       DOCKER_CERT_PATH: config.certPath,
-    })
+    }, true)
     : runtime;
 
   return {

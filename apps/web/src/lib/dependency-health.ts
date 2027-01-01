@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { statfs } from "node:fs/promises";
 import { isIP } from "node:net";
@@ -7,6 +6,7 @@ import { Client } from "pg";
 import { prisma } from "@/lib/prisma";
 import { metrics } from "@/lib/telemetry";
 import { redisConnectionOptions } from "../../../../packages/redis.cjs";
+import { databaseCa, isDatabaseTlsRequired } from "../../../../packages/database.cjs";
 
 const SAFE_ERROR_CODES = new Set([
   "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH",
@@ -15,33 +15,7 @@ const SAFE_ERROR_CODES = new Set([
   "53300", "57P03",
 ]);
 
-function readDatabaseCa(): string | undefined {
-  const inline = process.env.DATABASE_SSL_CA?.trim();
-  const file = process.env.DATABASE_SSL_CA_FILE?.trim();
-  if (inline && file) throw new Error("Configure either DATABASE_SSL_CA or DATABASE_SSL_CA_FILE, not both.");
-  let pem: string | undefined;
-  if (file) {
-    try {
-      pem = readFileSync(file, "utf8").trim();
-    } catch {
-      throw new Error("Invalid DATABASE_SSL_CA_FILE certificate file.");
-    }
-  } else {
-    pem = inline?.replace(/\\n/g, "\n");
-  }
-  if (!pem) return undefined;
-  if (!pem.includes("-----BEGIN CERTIFICATE-----") || !pem.includes("-----END CERTIFICATE-----")) {
-    throw new Error("Invalid DATABASE_SSL_CA certificate.");
-  }
-  return pem;
-}
-
 function buildDatabaseClientConfig(connectionString: string): ConstructorParameters<typeof Client>[0] {
-  const ca = readDatabaseCa();
-  if (!ca) {
-    return { connectionString, connectionTimeoutMillis: 1200, query_timeout: 1000 };
-  }
-  // Pass discrete fields because pg-connection-string overwrites config.ssl when connectionString is set.
   let parsed: URL;
   try {
     parsed = new URL(connectionString);
@@ -51,6 +25,14 @@ function buildDatabaseClientConfig(connectionString: string): ConstructorParamet
   if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
     throw new Error("Invalid DATABASE_URL protocol.");
   }
+  const ca = databaseCa();
+  if (!ca) {
+    if (isDatabaseTlsRequired(parsed)) {
+      throw new Error("DATABASE_SSL_CA is required for database TLS.");
+    }
+    return { connectionString, connectionTimeoutMillis: 1200, query_timeout: 1000 };
+  }
+  // Pass discrete fields because pg-connection-string overwrites config.ssl when connectionString is set.
   const host = parsed.hostname.replace(/^\[|\]$/g, "");
   if (!host) throw new Error("Invalid DATABASE_URL host.");
   const port = parsed.port ? Number(parsed.port) : 5432;
@@ -82,7 +64,7 @@ function classifyProbeFailure(error: unknown, stage: string): string {
   if (/NOPERM|READONLY/i.test(message)) return "redis_write_denied";
   if (/timeout|timed out/i.test(message)) return "timeout";
   if (/DATABASE_SSL_CA/i.test(message)) return "database_ca_invalid";
-  if (/Invalid DATABASE_URL/i.test(message)) return "database_url_invalid";
+  if (/Duplicate sslmode|Invalid DATABASE_URL/i.test(message)) return "database_url_invalid";
   if (/query parameters or fragments/i.test(message)) return "redis_url_query";
   if (/either REDIS_URL/i.test(message)) return "redis_env_conflict";
   if (/protocol/i.test(message)) return "redis_url_protocol";

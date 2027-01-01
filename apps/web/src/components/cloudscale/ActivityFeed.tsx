@@ -18,7 +18,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { cn, componentStyles } from "@/lib/design-system";
-import { ActivityAction, getActivityActionLabel, getActivityActionIcon, getActivityActionColor } from "@/lib/activity";
+import { ActivityAction, getActivityActionLabel, getActivityActionIcon, getActivityActionColor } from "@/lib/activity-presentation";
 
 interface ActivityFeedProps {
   limit?: number;

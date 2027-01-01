@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { rootCertificates } from "node:tls";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -104,7 +105,7 @@ describe("probeDependencies sanitized failure diagnostics", () => {
   });
 
   it("passes discrete pg fields with strict CA verification when DATABASE_SSL_CA is set", async () => {
-    const pem = "-----BEGIN CERTIFICATE-----\\nFIXTURE\\n-----END CERTIFICATE-----";
+    const pem = rootCertificates[0].replace(/\n/g, "\\n");
     vi.stubEnv("DATABASE_URL", "postgresql://cs_preview.ref:secret%231@aws-0-us-east-1.pooler.supabase.com:5432/postgres?schema=cs_preview&sslmode=require");
     vi.stubEnv("DATABASE_SSL_CA", pem);
     vi.stubEnv("REDIS_URL", "rediss://default:pass@cache.example.invalid:6379");
@@ -123,7 +124,7 @@ describe("probeDependencies sanitized failure diagnostics", () => {
       database: "postgres",
       ssl: {
         rejectUnauthorized: true,
-        ca: "-----BEGIN CERTIFICATE-----\nFIXTURE\n-----END CERTIFICATE-----",
+        ca: rootCertificates[0].trim(),
         servername: "aws-0-us-east-1.pooler.supabase.com",
       },
       connectionTimeoutMillis: 2500,
@@ -178,7 +179,7 @@ describe("probeDependencies sanitized failure diagnostics", () => {
   it("loads CA from DATABASE_SSL_CA_FILE and surfaces hostname mismatch without leaking details", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cs-ca-test-"));
     const caPath = join(dir, "ca.crt");
-    const pem = "-----BEGIN CERTIFICATE-----\nFILE-FIXTURE\n-----END CERTIFICATE-----";
+    const pem = rootCertificates[0];
     writeFileSync(caPath, pem);
     try {
       vi.stubEnv("DATABASE_URL", "postgresql://user:secret@db.example.invalid:5432/postgres");
@@ -204,5 +205,42 @@ describe("probeDependencies sanitized failure diagnostics", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("classifies malformed DATABASE_URL as database_url_invalid without leaking input when CA is absent", async () => {
+    const secret = "malformed-secret-value";
+    vi.stubEnv("DATABASE_URL", `not-a-valid-url-${secret}`);
+    vi.stubEnv("REDIS_URL", "rediss://default:pass@cache.example.invalid:6379");
+    mocks.redisConnect.mockResolvedValueOnce(undefined);
+    mocks.redisPing.mockResolvedValueOnce("PONG");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { probeDependencies } = await import("../dependency-health");
+    expect(await probeDependencies()).toEqual({ database: false, redis: true });
+    const logged = JSON.stringify(warn.mock.calls);
+    expect(logged).toContain("database_url_invalid");
+    expect(logged).not.toContain(secret);
+  });
+
+  it("rejects duplicate sslmode parameters and invalid protocols fail-closed without CA", async () => {
+    vi.stubEnv("DATABASE_URL", "postgresql://user:secret@db.example.invalid:5432/postgres?sslmode=disable&sslmode=require");
+    vi.stubEnv("REDIS_URL", "rediss://default:pass@cache.example.invalid:6379");
+    mocks.redisConnect.mockResolvedValueOnce(undefined);
+    mocks.redisPing.mockResolvedValueOnce("PONG");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { probeDependencies } = await import("../dependency-health");
+    expect(await probeDependencies()).toEqual({ database: false, redis: true });
+    expect(JSON.stringify(warn.mock.calls)).toContain("database_url_invalid");
+
+    vi.resetModules();
+    warn.mockClear();
+    vi.stubEnv("DATABASE_URL", "https://user:secret@db.example.invalid:5432/postgres");
+    mocks.redisConnect.mockResolvedValueOnce(undefined);
+    mocks.redisPing.mockResolvedValueOnce("PONG");
+    const mod2 = await import("../dependency-health");
+    expect(await mod2.probeDependencies()).toEqual({ database: false, redis: true });
+    expect(JSON.stringify(warn.mock.calls)).toContain("database_url_invalid");
+    expect(mocks.pgConnect).not.toHaveBeenCalled();
   });
 });

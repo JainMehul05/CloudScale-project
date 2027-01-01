@@ -69,7 +69,7 @@ describe('worker execution policy', () => {
     const create = vi.fn(() => remote);
     const builder = createBuildExecutor(runtime, isolatedEnv, { createDockerClient: create });
     await expect(builder.build(Readable.from([]), { t: 'cloudscale/project:deployment' }, vi.fn())).rejects.toThrow(/daemon identities/);
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ DOCKER_TLS_VERIFY: '1', DOCKER_CERT_PATH: '/fixture/tls' }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ DOCKER_TLS_VERIFY: '1', DOCKER_CERT_PATH: '/fixture/tls' }), true);
     expect(runtime.buildImage).not.toHaveBeenCalled();
     expect(remote.buildImage).not.toHaveBeenCalled();
   });
