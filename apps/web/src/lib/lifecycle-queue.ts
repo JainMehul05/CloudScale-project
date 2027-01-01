@@ -33,10 +33,11 @@ export class LifecycleQueueError extends Error {
 }
 
 function redisBaseOptions() {
+  const connection = redisConnectionOptions();
   return {
-    ...redisConnectionOptions(),
+    ...connection,
     enableOfflineQueue: false,
-    connectTimeout: 3000,
+    connectTimeout: connection.tls ? 5000 : 3000,
     retryStrategy: () => null,
   };
 }

@@ -57,4 +57,21 @@ describe("lifecycle-queue prefix forwarding", () => {
     expect(mocks.queueConstructor).toHaveBeenLastCalledWith(LIFECYCLE_QUEUE, expect.objectContaining({ prefix: "cs-test-12345678" }));
     expect(mocks.eventsConstructor).toHaveBeenLastCalledWith(LIFECYCLE_QUEUE, expect.objectContaining({ prefix: "cs-test-12345678" }));
   });
+
+  it("uses a 5000ms connectTimeout when TLS Redis is configured", async () => {
+    vi.stubEnv("REDIS_HOST", "");
+    vi.stubEnv("REDIS_PORT", "");
+    vi.stubEnv("REDIS_PASSWORD", "");
+    vi.stubEnv("REDIS_PASSWORD_FILE", "");
+    vi.stubEnv("REDIS_URL", "rediss://default:fixture-pass@example.upstash.io:6379");
+    await requestContainerLifecycle({ action: "stop", deploymentId: "dep-1", projectId: "proj-1", containerId: "cid-1" });
+    expect(mocks.queueConstructor).toHaveBeenLastCalledWith(
+      LIFECYCLE_QUEUE,
+      expect.objectContaining({ connection: expect.objectContaining({ connectTimeout: 5000 }) }),
+    );
+    expect(mocks.eventsConstructor).toHaveBeenLastCalledWith(
+      LIFECYCLE_QUEUE,
+      expect.objectContaining({ connection: expect.objectContaining({ connectTimeout: 5000 }) }),
+    );
+  });
 });

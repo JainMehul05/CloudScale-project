@@ -76,3 +76,46 @@ it("uses configured CLOUDSCALE_QUEUE_PREFIX and defaults to bull", async () => {
     else process.env.CLOUDSCALE_QUEUE_PREFIX = previous;
   }
 });
+
+it("marks the queued record failed when queue configuration is invalid", async () => {
+  const previous = process.env.CLOUDSCALE_QUEUE_PREFIX;
+  try {
+    process.env.CLOUDSCALE_QUEUE_PREFIX = "bad prefix!";
+    await expect(enqueueDeployment(deployment)).rejects.toThrow("Deployment could not be submitted to the queue.");
+    expect(mocks.queueConstructor).not.toHaveBeenCalled();
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: "deployment", status: "QUEUED" },
+      data: expect.objectContaining({ status: "FAILED", failedAt: expect.any(Date) }),
+    });
+  } finally {
+    if (previous === undefined) delete process.env.CLOUDSCALE_QUEUE_PREFIX;
+    else process.env.CLOUDSCALE_QUEUE_PREFIX = previous;
+  }
+});
+
+it("uses a longer connectTimeout for TLS Redis URLs", async () => {
+  const prevUrl = process.env.REDIS_URL;
+  const prevHost = process.env.REDIS_HOST;
+  const prevPort = process.env.REDIS_PORT;
+  const prevPass = process.env.REDIS_PASSWORD;
+  const prevFile = process.env.REDIS_PASSWORD_FILE;
+  mocks.add.mockResolvedValue({ id: "deployment" });
+  try {
+    delete process.env.REDIS_HOST;
+    delete process.env.REDIS_PORT;
+    delete process.env.REDIS_PASSWORD;
+    delete process.env.REDIS_PASSWORD_FILE;
+    process.env.REDIS_URL = "rediss://default:fixture-pass@example.upstash.io:6379";
+    await enqueueDeployment(deployment);
+    expect(mocks.queueConstructor).toHaveBeenLastCalledWith(
+      "deployment-queue",
+      expect.objectContaining({ connection: expect.objectContaining({ connectTimeout: 5000 }) }),
+    );
+  } finally {
+    if (prevUrl === undefined) delete process.env.REDIS_URL; else process.env.REDIS_URL = prevUrl;
+    if (prevHost === undefined) delete process.env.REDIS_HOST; else process.env.REDIS_HOST = prevHost;
+    if (prevPort === undefined) delete process.env.REDIS_PORT; else process.env.REDIS_PORT = prevPort;
+    if (prevPass === undefined) delete process.env.REDIS_PASSWORD; else process.env.REDIS_PASSWORD = prevPass;
+    if (prevFile === undefined) delete process.env.REDIS_PASSWORD_FILE; else process.env.REDIS_PASSWORD_FILE = prevFile;
+  }
+});

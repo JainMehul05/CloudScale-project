@@ -1,6 +1,7 @@
 import { observeRoute, redactText } from "@/lib/telemetry";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth-session";
+import { resolveLogStreamMaxMs } from "@/lib/deployment-log";
 import { prisma } from "@/lib/prisma";
 import { limitUserMutation } from "@/lib/ratelimit";
 import { createRedisSubscriber } from "@/lib/redis";
@@ -101,9 +102,14 @@ async function handleGET(
         const abort = () => {
           if (closed) return;
           dispose();
-          controller.close();
+          try { controller.close(); } catch { /* stream already closed */ }
         };
-        const expiry = setTimeout(abort, 15 * 60_000);
+        const rotate = () => {
+          if (closed) return;
+          emit(`event: reconnect\ndata: {"reason":"max_duration"}\n\n`);
+          abort();
+        };
+        const expiry = setTimeout(rotate, resolveLogStreamMaxMs());
         request.signal.addEventListener("abort", abort, { once: true });
         subscriber.on("close", abort);
         subscriber.on("message", (name, message) => {

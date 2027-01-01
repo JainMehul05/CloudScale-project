@@ -10,6 +10,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: {
 vi.mock("@/lib/redis", () => ({ createRedisSubscriber: dependencies.subscribe }));
 
 import { GET } from "./route";
+import { resolveLogStreamMaxMs } from "@/lib/deployment-log";
 
 const request = (query = "?view=history") => new NextRequest(`http://localhost/api/deployments/fixture/logs${query}`);
 const context = { params: Promise.resolve({ id: "fixture" }) };
@@ -56,5 +57,10 @@ describe("saved deployment logs", () => {
     expect(dependencies.limit).toHaveBeenCalledWith("owner", "logs-stream", 30);
     expect(dependencies.deployment).not.toHaveBeenCalled();
     expect(dependencies.subscribe).not.toHaveBeenCalled();
+  });
+
+  it("bounds SSE stream lifetime below Vercel's 300s limit on Vercel only", () => {
+    expect(resolveLogStreamMaxMs({ NODE_ENV: "production", VERCEL: "1" })).toBe(240_000);
+    expect(resolveLogStreamMaxMs({ NODE_ENV: "production" })).toBe(15 * 60_000);
   });
 });

@@ -34,3 +34,9 @@ export function mergeLogs(current: DeploymentLogEntry[], incoming: DeploymentLog
   }
   return next.slice(-limit);
 }
+
+// Close SSE streams cleanly before Vercel's 300s serverless task limit so clients
+// reconnect smoothly instead of triggering runtime timeout errors.
+export function resolveLogStreamMaxMs(env: NodeJS.ProcessEnv = process.env): number {
+  return env.VERCEL ? 240_000 : 15 * 60_000;
+}
